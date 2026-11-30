@@ -2279,17 +2279,21 @@ class _StripeBiddingGateCardState extends State<_StripeBiddingGateCard> {
       width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: const Color(0xFFFBFBFE),
-        border: Border.all(
-          color: const Color(0xFF635BFF).withValues(alpha: 0.35),
-          width: 1.5,
+        gradient: const LinearGradient(
+          colors: [
+            Color(0xFF635BFF),
+            Color(0xFF4F46E5),
+            Color(0xFF3730A3),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF635BFF).withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
+            color: const Color(0xFF635BFF).withValues(alpha: 0.35),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -2301,12 +2305,12 @@ class _StripeBiddingGateCardState extends State<_StripeBiddingGateCard> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF635BFF).withValues(alpha: 0.12),
+                  color: Colors.white.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Icon(
                   Icons.account_balance,
-                  color: Color(0xFF635BFF),
+                  color: Colors.white,
                   size: 24,
                 ),
               ),
@@ -2317,7 +2321,7 @@ class _StripeBiddingGateCardState extends State<_StripeBiddingGateCard> {
                   style: TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 16,
-                    color: Color(0xFF1E1B4B),
+                    color: Colors.white,
                   ),
                 ),
               ),
@@ -2328,7 +2332,7 @@ class _StripeBiddingGateCardState extends State<_StripeBiddingGateCard> {
             'To submit your price offer on this ride and receive CAD earnings directly to your bank account, please complete your one-time Stripe Express setup.',
             style: TextStyle(
               fontSize: 13,
-              color: Color(0xFF4B5563),
+              color: Colors.white,
               height: 1.35,
             ),
           ),
@@ -2336,8 +2340,11 @@ class _StripeBiddingGateCardState extends State<_StripeBiddingGateCard> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: const Color(0xFFF3F4F6),
+              color: Colors.white.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.25),
+              ),
             ),
             child: const Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2347,7 +2354,7 @@ class _StripeBiddingGateCardState extends State<_StripeBiddingGateCard> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: GtColors.text,
+                    color: Colors.white,
                   ),
                 ),
                 SizedBox(height: 4),
@@ -2355,7 +2362,7 @@ class _StripeBiddingGateCardState extends State<_StripeBiddingGateCard> {
                   '• Canadian bank transit & institution number\n• Canadian government photo ID\n• Takes ~2 minutes in secure Stripe portal',
                   style: TextStyle(
                     fontSize: 11.5,
-                    color: Color(0xFF6B7280),
+                    color: Colors.white,
                     height: 1.35,
                   ),
                 ),
@@ -2367,14 +2374,15 @@ class _StripeBiddingGateCardState extends State<_StripeBiddingGateCard> {
             const Center(
               child: Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
-                child: CircularProgressIndicator(color: Color(0xFF635BFF)),
+                child: CircularProgressIndicator(color: Colors.white),
               ),
             )
           else ...[
             FilledButton.icon(
               style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF635BFF),
-                foregroundColor: Colors.white,
+                backgroundColor: Colors.white,
+                foregroundColor: const Color(0xFF4338CA),
+                elevation: 2,
                 minimumSize: const Size.fromHeight(48),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -2383,7 +2391,7 @@ class _StripeBiddingGateCardState extends State<_StripeBiddingGateCard> {
               icon: const Icon(Icons.open_in_new, size: 18),
               label: const Text(
                 'Set Up Payouts to Submit Offer',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
               ),
               onPressed: _launch,
             ),
@@ -2393,8 +2401,10 @@ class _StripeBiddingGateCardState extends State<_StripeBiddingGateCard> {
                 Expanded(
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF374151),
-                      side: const BorderSide(color: Color(0xFFD1D5DB)),
+                      foregroundColor: Colors.white,
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.6),
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
@@ -2415,7 +2425,11 @@ class _StripeBiddingGateCardState extends State<_StripeBiddingGateCard> {
                   onPressed: () => StripeInstructionsSheet.show(context),
                   child: const Text(
                     'What is required?',
-                    style: TextStyle(fontSize: 13, color: Color(0xFF635BFF)),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ],
