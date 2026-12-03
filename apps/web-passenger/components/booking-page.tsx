@@ -44,7 +44,6 @@ export function BookingPage() {
   const [from, setFrom] = useState<Place | null>(null);
   const [to, setTo] = useState<Place | null>(null);
   const [perHourHasEnd, setPerHourHasEnd] = useState(false);
-  const [vehicleClasses, setVehicleClasses] = useState(VEHICLE_CLASSES);
   const [vehicleIds, setVehicleIds] = useState<string[]>(DEFAULT_VEHICLE_IDS);
   const [pickupNow, setPickupNow] = useState(true);
   const [pickupValue, setPickupValue] = useState('');
@@ -76,33 +75,6 @@ export function BookingPage() {
     if (cls && VEHICLE_CLASSES.some((v) => v.id === cls)) {
       setVehicleIds([cls]);
     }
-    api<
-      Array<{
-        id: string;
-        slug: string;
-        name: string;
-        fromPrice?: string;
-        passengerSeats?: number;
-        luggagePlaces?: number;
-        description?: string;
-      }>
-    >('/marketplace/vehicle-categories')
-      .then((list) => {
-        if (Array.isArray(list) && list.length > 0) {
-          setVehicleClasses(
-            list.map((c) => ({
-              id: c.id || c.slug,
-              name: c.name,
-              fromPrice: c.fromPrice || 'from CA$25',
-              kind: 'sedan',
-              seats: c.passengerSeats ?? 4,
-              bags: c.luggagePlaces ?? 2,
-              blurb: c.description || '',
-            })),
-          );
-        }
-      })
-      .catch(() => undefined);
     const fromText = searchParams.get('from');
     const toText = searchParams.get('to');
     if (fromText) {
@@ -356,7 +328,7 @@ export function BookingPage() {
                 </small>
               </div>
               <div className="vehicle-grid">
-                {vehicleClasses.map((vc) => {
+                {VEHICLE_CLASSES.map((vc) => {
                   const on = vehicleIds.includes(vc.id);
                   return (
                     <button

@@ -356,7 +356,7 @@ export function LandingPage() {
         <p className="lp-kicker">Fleet</p>
         <h2>Choose your class</h2>
         <p className="lp-lead">
-          From everyday Economy to VIP and coaches — tap a class to start a request.
+          From everyday Economy to Black SUV and Mini bus — tap a class to start a request.
         </p>
         <div className="class-row">
           {VEHICLE_CLASSES.map((vc) => (
@@ -370,7 +370,7 @@ export function LandingPage() {
               </div>
               <strong>{vc.name}</strong>
               <span className="class-meta">
-                {vc.seats} seats · {vc.fromPrice}
+                {vc.seatsRange ?? vc.seats} seats · {vc.fromPrice}
               </span>
             </Link>
           ))}

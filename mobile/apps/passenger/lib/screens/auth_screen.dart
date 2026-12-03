@@ -121,7 +121,7 @@ class _AuthScreenState extends State<AuthScreen> {
       _error = null;
       _bioAutoPrompted = false;
     });
-    await _prepareEmailCredentials(autoPrompt: true);
+    await _prepareEmailCredentials(autoPrompt: false);
   }
 
   Future<void> _prepareEmailCredentials({required bool autoPrompt}) async {

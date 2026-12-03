@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { VEHICLE_CLASSES, vehicleImage } from '../lib/vehicles';
 
 const SCREENS = ['book', 'offers', 'track'] as const;
 type Screen = (typeof SCREENS)[number];
@@ -135,10 +136,10 @@ function ScreenBook({ active }: { active: boolean }) {
       </div>
 
       <div className="phone-class-row">
-        {['economy', 'comfort', 'premium'].map((id, i) => (
-          <div key={id} className={`phone-class${i === 0 ? ' on' : ''}`}>
-            <img src={`/vehicles/${id}.png`} alt="" />
-            <strong>{id[0].toUpperCase() + id.slice(1)}</strong>
+        {VEHICLE_CLASSES.slice(0, 3).map((vc, i) => (
+          <div key={vc.id} className={`phone-class${i === 0 ? ' on' : ''}`}>
+            <img src={vehicleImage(vc.id)} alt="" />
+            <strong>{vc.name}</strong>
           </div>
         ))}
       </div>

@@ -93,6 +93,8 @@
 	<string>CAN-RIDE Driver needs camera access to capture your profile photo and upload required vehicle and driver documents.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>CAN-RIDE Driver needs photo library access to upload your profile photo and vehicle documents.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>CAN-RIDE Driver uses Face ID to securely unlock your saved email sign-in credentials.</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>comgooglemaps</string>

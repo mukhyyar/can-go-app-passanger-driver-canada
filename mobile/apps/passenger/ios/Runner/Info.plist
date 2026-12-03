@@ -101,6 +101,8 @@
 	<string>CAN-RIDE needs camera access to update your profile photo.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>CAN-RIDE needs photo library access to upload your profile photo.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>CAN-RIDE uses Face ID to securely unlock your saved email sign-in credentials.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

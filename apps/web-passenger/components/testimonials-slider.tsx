@@ -8,6 +8,7 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
+import { VEHICLE_CLASSES } from '../lib/vehicles';
 
 const REVIEWS = [
   {
@@ -255,7 +256,7 @@ export function TestimonialsSlider() {
 
       <div className="stats-row">
         <div>
-          <b>9</b>
+          <b>{VEHICLE_CLASSES.length}</b>
           <span>Vehicle classes</span>
         </div>
         <div>
