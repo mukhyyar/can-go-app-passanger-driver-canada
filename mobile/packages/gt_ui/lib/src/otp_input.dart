@@ -53,6 +53,7 @@ class _GtOtpInputState extends State<GtOtpInput>
   final FocusNode _focus = FocusNode();
   final GlobalKey _fieldKey = GlobalKey();
   bool _wasFocusedBeforePause = false;
+  String _lastNotifiedDigits = '';
   late final AnimationController _shake;
   late final Animation<double> _shakeAnim;
 
@@ -63,6 +64,7 @@ class _GtOtpInputState extends State<GtOtpInput>
     _focus.addListener(_onFocusChanged);
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? TextEditingController();
+    _lastNotifiedDigits = _digits;
     _controller.addListener(_onText);
     _shake = AnimationController(
       vsync: this,
@@ -147,6 +149,8 @@ class _GtOtpInputState extends State<GtOtpInput>
       );
       return;
     }
+    if (clipped == _lastNotifiedDigits) return;
+    _lastNotifiedDigits = clipped;
     widget.onChanged?.call(clipped);
     if (clipped.length == widget.length) {
       widget.onCompleted?.call(clipped);
@@ -383,7 +387,8 @@ class _OtpCell extends StatelessWidget {
 
 /// Friendly auth error copy — never surfaces raw Nest/stack messages.
 String friendlyOtpError(Object error) {
-  final raw = error.toString().toLowerCase();
+  final message = error.toString().trim();
+  final raw = message.toLowerCase();
   if (raw.contains('socket') ||
       raw.contains('network') ||
       raw.contains('connection') ||
@@ -391,13 +396,28 @@ String friendlyOtpError(Object error) {
       raw.contains('timeout')) {
     return "We couldn't verify the code.\nCheck your connection and try again.";
   }
+  if (raw.contains('too many incorrect')) {
+    return 'Too many incorrect attempts.\nPlease request a new code.';
+  }
   if (raw.contains('too many') ||
       raw.contains('throttl') ||
       raw.contains('429') ||
       raw.contains('rate')) {
     return 'Too many attempts.\nPlease wait before trying again.';
   }
-  if (raw.contains('expired')) {
+  if (raw.contains('registered with a driver') ||
+      raw.contains('registered with a passenger') ||
+      raw.contains('cannot sign in') ||
+      raw.contains('suspended') ||
+      raw.contains('already registered') ||
+      raw.contains('no account for this phone') ||
+      raw.contains('session expired')) {
+    return message.replaceFirst(RegExp(r'^Exception:\s*', caseSensitive: false), '').trim();
+  }
+  if (raw.contains('incorrect') || raw.contains('wrong')) {
+    return "That code doesn't look right.\nCheck the code and try again.";
+  }
+  if (raw.contains('expired') || raw.contains('no longer valid')) {
     return 'This verification code has expired.\nRequest a new code to continue.';
   }
   if (raw.contains('invalid') || raw.contains('otp') || raw.contains('code')) {

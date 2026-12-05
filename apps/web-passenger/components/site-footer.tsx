@@ -8,6 +8,7 @@ const TRAVELERS = [
   { href: '/rides', label: 'My trips' },
   { href: '/#reviews', label: 'Reviews' },
   { href: '/destinations', label: 'Destinations' },
+  { href: '/#app', label: 'Passenger app' },
 ];
 
 const PARTNERS = [

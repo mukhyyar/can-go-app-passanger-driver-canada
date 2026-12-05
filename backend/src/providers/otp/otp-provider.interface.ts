@@ -1,6 +1,13 @@
 export type OtpPurpose =
   'register' | 'login' | 'verify_phone' | 'password_reset';
 
+export type OtpVerifyFailureReason =
+  | 'NOT_FOUND'
+  | 'CONSUMED'
+  | 'EXPIRED'
+  | 'TOO_MANY_ATTEMPTS'
+  | 'INCORRECT_CODE';
+
 export interface OtpProvider {
   readonly name: string;
   issue(
@@ -10,7 +17,15 @@ export interface OtpProvider {
   verify(
     challengeId: string,
     code: string,
-  ): Promise<{ ok: boolean; phoneE164?: string; purpose?: OtpPurpose }>;
+    options?: { consume?: boolean },
+  ): Promise<{
+    ok: boolean;
+    reason?: OtpVerifyFailureReason;
+    challengeId?: string;
+    phoneE164?: string;
+    purpose?: OtpPurpose;
+  }>;
+  consume(challengeId: string): Promise<boolean>;
 }
 
 export const OTP_PROVIDER = Symbol('OTP_PROVIDER');

@@ -12,6 +12,7 @@ import {
 import { VEHICLE_CLASSES, vehicleImage } from '../lib/vehicles';
 import type { Place } from '../lib/types';
 import { AppPhoneMock } from './app-phone-mock';
+import { AppStoreBadges } from './app-store-badges';
 import { AuthModal } from './auth-modal';
 import { SiteFooter } from './site-footer';
 import { SiteHeader } from './site-header';
@@ -461,22 +462,7 @@ export function LandingPage() {
             </ul>
 
             <div className="app-actions">
-              <div className="app-store-row">
-                <a className="store-btn" href="#app" aria-label="Download on the App Store">
-                  <AppleMark />
-                  <span>
-                    <small>Download on the</small>
-                    App Store
-                  </span>
-                </a>
-                <a className="store-btn" href="#app" aria-label="Get it on Google Play">
-                  <PlayMark />
-                  <span>
-                    <small>Get it on</small>
-                    Google Play
-                  </span>
-                </a>
-              </div>
+              <AppStoreBadges app="passenger" />
               <a className="download-btn" href="/book">
                 Get offers on the web
                 <span className="download-btn-arrow" aria-hidden>
@@ -612,28 +598,6 @@ function PinIcon() {
         fill="currentColor"
         d="M12 2.5c-3.2 0-5.8 2.5-5.8 5.7 0 4.2 5.8 13.3 5.8 13.3s5.8-9.1 5.8-13.3c0-3.2-2.6-5.7-5.8-5.7zm0 8a2.3 2.3 0 1 1 0-4.6 2.3 2.3 0 0 1 0 4.6z"
       />
-    </svg>
-  );
-}
-
-function AppleMark() {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
-      <path
-        fill="currentColor"
-        d="M16.7 12.6c0-2.2 1.8-3.3 1.9-3.4-1-1.5-2.6-1.7-3.2-1.7-1.4-.1-2.6.8-3.3.8-.7 0-1.7-.8-2.9-.8-1.5 0-2.8.9-3.6 2.2-1.5 2.7-.4 6.6 1.1 8.8.7 1 1.6 2.2 2.7 2.2 1.1 0 1.5-.7 2.8-.7s1.7.7 2.8.7c1.2 0 1.9-1 2.6-2 .8-1.2 1.1-2.3 1.1-2.4-.1 0-2.1-.8-2.1-3.7zm-2-6.5c.6-.7 1-1.7.9-2.7-0.9.1-1.9.6-2.5 1.3-.6.6-1.1 1.6-1 2.6 1 .1 1.9-.5 2.6-1.2z"
-      />
-    </svg>
-  );
-}
-
-function PlayMark() {
-  return (
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
-      <path fill="#34A853" d="M3.2 21.1 12.6 12 3.2 2.9v18.2z" />
-      <path fill="#4285F4" d="m12.6 12 2.4-2.4 5.6 3.2c.6.4.6 1.2 0 1.5l-5.6 3.2L12.6 12z" />
-      <path fill="#FBBC04" d="M3.2 21.1c.3.5.9.6 1.5.3L15 15.1 12.6 12 3.2 21.1z" />
-      <path fill="#EA4335" d="M15 8.9 4.7 2.6C4.1 2.3 3.5 2.4 3.2 2.9L12.6 12 15 8.9z" />
     </svg>
   );
 }

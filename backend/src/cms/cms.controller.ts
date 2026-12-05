@@ -23,6 +23,7 @@ import {
 import { Type } from 'class-transformer';
 import { UserRole } from '@prisma/client';
 import { CMS_KINDS } from './cms.defaults';
+import { APP_STORE_LINKS } from './app-store-links';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
@@ -104,6 +105,11 @@ export class CmsPublicController {
   @Get('pages')
   list(@Query('kind') kind?: string) {
     return this.cms.listPublic(kind);
+  }
+
+  @Get('app-links')
+  appLinks() {
+    return APP_STORE_LINKS;
   }
 
   @Get('pages/:slug')

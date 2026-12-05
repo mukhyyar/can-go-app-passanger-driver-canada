@@ -17,7 +17,10 @@ import { PasswordService } from './password.service';
 import { TokensService } from './tokens.service';
 import type { AuthUser } from './decorators/current-user.decorator';
 import { OTP_PROVIDER } from '../providers/otp/otp-provider.interface';
-import type { OtpProvider } from '../providers/otp/otp-provider.interface';
+import type {
+  OtpProvider,
+  OtpVerifyFailureReason,
+} from '../providers/otp/otp-provider.interface';
 import { StorageService } from '../storage/storage.service';
 import {
   AdminTotpDisableDto,
@@ -242,20 +245,62 @@ export class AuthService {
     };
   }
 
+  private throwOtpVerifyError(reason?: OtpVerifyFailureReason): never {
+    switch (reason) {
+      case 'INCORRECT_CODE':
+        throw new UnauthorizedException({
+          code: 'OTP_INVALID',
+          message: 'Incorrect verification code. Please check and try again.',
+        });
+      case 'TOO_MANY_ATTEMPTS':
+        throw new UnauthorizedException({
+          code: 'OTP_TOO_MANY_ATTEMPTS',
+          message: 'Too many incorrect attempts. Please request a new code.',
+        });
+      case 'EXPIRED':
+        throw new UnauthorizedException({
+          code: 'OTP_EXPIRED',
+          message: 'This verification code has expired. Please request a new code.',
+        });
+      default:
+        throw new UnauthorizedException({
+          code: 'OTP_EXPIRED',
+          message:
+            'This verification code is no longer valid. Please request a new code.',
+        });
+    }
+  }
+
   async verifyOtp(
     dto: OtpVerifyDto,
     meta?: { userAgent?: string; ip?: string },
   ) {
     await this.requireDb();
-    const result = await this.otp.verify(dto.challengeId, dto.code);
+    const result = await this.otp.verify(dto.challengeId, dto.code, {
+      consume: false,
+    });
     if (!result.ok || !result.phoneE164) {
-      throw new UnauthorizedException('Invalid or expired OTP');
+      this.throwOtpVerifyError(result.reason);
     }
 
     let user = await this.prisma.user.findUnique({
       where: { phoneE164: result.phoneE164 },
       include: { passengerProfile: true, driverProfile: true },
     });
+
+    if (user) {
+      if (user.isSuspended || user.archivedAt) {
+        throw new ForbiddenException('Account suspended');
+      }
+      this.assertMobileAppRole(user.role, dto.role);
+    }
+
+    const consumed = await this.otp.consume(
+      result.challengeId ?? dto.challengeId,
+    );
+    if (!consumed) {
+      this.throwOtpVerifyError('CONSUMED');
+    }
 
     const signupRole =
       dto.role === UserRole.DRIVER ? UserRole.DRIVER : UserRole.PASSENGER;
@@ -298,11 +343,6 @@ export class AuthService {
     if (!user) {
       throw new NotFoundException('User not found for this phone');
     }
-    if (user.isSuspended || user.archivedAt) {
-      throw new ForbiddenException('Account suspended');
-    }
-
-    this.assertMobileAppRole(user.role, dto.role);
 
     if (dto.role) {
       user = await this.ensureProfileForRole(user, dto.role);
@@ -407,6 +447,7 @@ export class AuthService {
         code: 'PHONE_NOT_VERIFIED',
         message: 'Phone verification required',
         challengeId: challenge.challengeId,
+        phoneE164: user.phoneE164,
         expiresAt: challenge.expiresAt,
         ...(challenge.debugCode ? { debugCode: challenge.debugCode } : {}),
       });
@@ -773,12 +814,11 @@ export class AuthService {
   async confirmPasswordReset(dto: PasswordResetConfirmDto) {
     await this.requireDb();
     const result = await this.otp.verify(dto.challengeId, dto.code);
-    if (
-      !result.ok ||
-      result.purpose !== 'password_reset' ||
-      !result.phoneE164
-    ) {
-      throw new UnauthorizedException('Invalid or expired OTP');
+    if (!result.ok) {
+      this.throwOtpVerifyError(result.reason);
+    }
+    if (result.purpose !== 'password_reset' || !result.phoneE164) {
+      this.throwOtpVerifyError('NOT_FOUND');
     }
 
     const user = await this.prisma.user.findUnique({

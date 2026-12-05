@@ -24,7 +24,7 @@ export class MockOtpProvider implements OtpProvider {
   async issue(phoneE164: string, purpose: OtpPurpose) {
     const code = '111111';
     const challengeId = randomUUID();
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
     this.challenges.set(challengeId, {
       phoneE164,
       purpose,
@@ -34,27 +34,44 @@ export class MockOtpProvider implements OtpProvider {
     });
     await this.sms.sendSms(
       phoneE164,
-      `CAN-RIDE verification code: ${code}. Expires in 5 minutes.`,
+      `CAN-RIDE verification code: ${code}. Expires in 10 minutes.`,
     );
     this.logger.debug(`Mock OTP issued challenge=${challengeId}`);
     return { challengeId, expiresAt, debugCode: code };
   }
 
-  async verify(challengeId: string, code: string) {
+  async verify(
+    challengeId: string,
+    rawCode: string,
+    options?: { consume?: boolean },
+  ) {
+    const code = rawCode.trim();
     const c = this.challenges.get(challengeId);
-    if (!c) return { ok: false };
+    if (!c) return { ok: false, reason: 'NOT_FOUND' as const };
     if (c.expiresAt.getTime() < Date.now()) {
       this.challenges.delete(challengeId);
-      return { ok: false };
+      return { ok: false, reason: 'EXPIRED' as const };
+    }
+    if (c.attempts >= 5) {
+      return { ok: false, reason: 'TOO_MANY_ATTEMPTS' as const };
     }
     c.attempts += 1;
-    if (c.attempts > 5) {
-      this.challenges.delete(challengeId);
-      return { ok: false };
+    if (c.codeHash !== hash(code)) {
+      return { ok: false, reason: 'INCORRECT_CODE' as const };
     }
-    if (c.codeHash !== hash(code)) return { ok: false };
-    this.challenges.delete(challengeId);
-    return { ok: true, phoneE164: c.phoneE164, purpose: c.purpose };
+    if (options?.consume !== false) {
+      this.challenges.delete(challengeId);
+    }
+    return {
+      ok: true,
+      challengeId,
+      phoneE164: c.phoneE164,
+      purpose: c.purpose,
+    };
+  }
+
+  async consume(challengeId: string): Promise<boolean> {
+    return this.challenges.delete(challengeId);
   }
 }
 

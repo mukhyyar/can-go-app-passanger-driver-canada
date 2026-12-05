@@ -28,8 +28,9 @@ export function maskPhoneE164(phone?: string | null): string {
 }
 
 export function friendlyOtpError(err: unknown): string {
-  const raw =
-    err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  const message =
+    err instanceof Error ? err.message.trim() : String(err).trim();
+  const raw = message.toLowerCase();
   if (
     raw.includes('network') ||
     raw.includes('fetch') ||
@@ -38,10 +39,27 @@ export function friendlyOtpError(err: unknown): string {
   ) {
     return "We couldn't verify the code. Check your connection and try again.";
   }
+  if (raw.includes('too many incorrect')) {
+    return 'Too many incorrect attempts. Please request a new code.';
+  }
   if (raw.includes('too many') || raw.includes('throttl') || raw.includes('429')) {
     return 'Too many attempts. Please wait before trying again.';
   }
-  if (raw.includes('expired')) {
+  if (
+    raw.includes('registered with a driver') ||
+    raw.includes('registered with a passenger') ||
+    raw.includes('cannot sign in') ||
+    raw.includes('suspended') ||
+    raw.includes('already registered') ||
+    raw.includes('no account for this phone') ||
+    raw.includes('session expired')
+  ) {
+    return message;
+  }
+  if (raw.includes('incorrect') || raw.includes('wrong')) {
+    return "That code doesn't look right. Check the code and try again.";
+  }
+  if (raw.includes('expired') || raw.includes('no longer valid')) {
     return 'This verification code has expired. Request a new code to continue.';
   }
   return "That code doesn't look right. Check the code and try again.";

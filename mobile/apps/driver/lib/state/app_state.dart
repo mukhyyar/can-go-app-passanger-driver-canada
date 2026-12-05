@@ -172,6 +172,7 @@ class AppState extends ChangeNotifier {
 
     loaded = true;
     unawaited(loadOAuthConfig());
+    unawaited(loadAppStoreLinks());
     notifyListeners();
   }
 
@@ -268,6 +269,33 @@ class AppState extends ChangeNotifier {
       }
     }();
     _loadingOAuthConfig = future;
+    return future;
+  }
+
+  AppStoreLinks? _cachedAppStoreLinks;
+  Future<AppStoreLinks>? _loadingAppStoreLinks;
+
+  AppStoreLinks? get cachedAppStoreLinks => _cachedAppStoreLinks;
+
+  Future<AppStoreLinks> loadAppStoreLinks({bool forceRefresh = false}) async {
+    if (!forceRefresh && _cachedAppStoreLinks != null) {
+      return _cachedAppStoreLinks!;
+    }
+    if (!forceRefresh && _loadingAppStoreLinks != null) {
+      return _loadingAppStoreLinks!;
+    }
+    final future = () async {
+      try {
+        final links = await api.cms.appLinks();
+        _cachedAppStoreLinks = links;
+        return links;
+      } catch (_) {
+        return _cachedAppStoreLinks ?? AppStoreLinks.defaults();
+      } finally {
+        _loadingAppStoreLinks = null;
+      }
+    }();
+    _loadingAppStoreLinks = future;
     return future;
   }
 

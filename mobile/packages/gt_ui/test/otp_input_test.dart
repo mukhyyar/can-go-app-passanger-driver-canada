@@ -112,5 +112,65 @@ void main() {
         expect(completed, equals('743212'));
       },
     );
+
+    testWidgets(
+      'tapping or updating selection on already-filled OTP does not re-fire onCompleted',
+      (tester) async {
+        final controller = TextEditingController();
+        addTearDown(controller.dispose);
+        var completedCount = 0;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(24),
+                child: GtOtpInput(
+                  controller: controller,
+                  onCompleted: (_) => completedCount++,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField), '743212');
+        await tester.pump();
+        expect(completedCount, equals(1));
+
+        // Tapping box snaps cursor / changes selection only — must not re-submit.
+        await tester.tap(find.byType(GtOtpInput));
+        controller.selection = const TextSelection.collapsed(offset: 3);
+        await tester.pump();
+        await tester.tap(find.byType(GtOtpInput));
+        await tester.pump();
+
+        expect(completedCount, equals(1));
+      },
+    );
+
+    test('friendlyOtpError separates incorrect, expired, attempts, and role errors', () {
+      expect(
+        friendlyOtpError('Incorrect verification code. Please check and try again.'),
+        contains("doesn't look right"),
+      );
+      expect(
+        friendlyOtpError('This verification code has expired. Please request a new code.'),
+        contains('has expired'),
+      );
+      expect(
+        friendlyOtpError('Too many incorrect attempts. Please request a new code.'),
+        contains('Too many incorrect attempts'),
+      );
+      expect(
+        friendlyOtpError(
+          'Exception: This email address is already registered with a Driver account and cannot be used in the Passenger App.',
+        ),
+        equals(
+          'This email address is already registered with a Driver account and cannot be used in the Passenger App.',
+        ),
+      );
+    });
   });
 }

@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:gt_mock/gt_mock.dart';
@@ -235,7 +234,7 @@ class _MenuPanelState extends State<MenuPanel>
               child: SlideTransition(
                 position: _slide2,
                 child: _DriverPromo(
-                  onDownload: () => _toast(context, 'Driver app coming soon'),
+                  onDownload: () => _openDriverAppStore(context, state),
                 ),
               ),
             ),
@@ -267,6 +266,27 @@ class _MenuPanelState extends State<MenuPanel>
 
   void _toast(BuildContext context, String msg) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _openDriverAppStore(BuildContext context, AppState state) async {
+    final links = state.cachedAppStoreLinks ?? await state.loadAppStoreLinks();
+    final isIos = defaultTargetPlatform == TargetPlatform.iOS;
+    final url = links.driver.urlForPlatform(isIos: isIos);
+    if (url != null) {
+      final ok = await GtPolicyUrls.openUrl(url);
+      if (!ok && context.mounted) {
+        _toast(context, 'Could not open store link');
+      }
+      return;
+    }
+    if (context.mounted) {
+      _toast(
+        context,
+        isIos
+            ? 'CAN-RIDE Driver for iOS is coming soon to the App Store.'
+            : 'Driver app download link is not available yet.',
+      );
+    }
   }
 
   Future<void> _pickLanguage(BuildContext context, AppState state) async {

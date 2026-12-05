@@ -185,6 +185,12 @@ export function AuthModal({
         if (err instanceof ApiError && err.code === 'PHONE_NOT_VERIFIED') {
           const cid = err.body.challengeId;
           if (typeof cid === 'string') {
+            if (
+              typeof err.body.phoneE164 === 'string' &&
+              err.body.phoneE164.trim()
+            ) {
+              setPhone(err.body.phoneE164.trim());
+            }
             enterOtp({
               challengeId: cid,
               debugCode:

@@ -468,6 +468,10 @@ class _AuthScreenState extends State<AuthScreen> {
           final body = err.flatBody;
           final cid = body['challengeId'];
           if (cid is String && cid.isNotEmpty) {
+            final phone = body['phoneE164']?.toString().trim();
+            if (phone != null && phone.isNotEmpty) {
+              _phone.text = phone;
+            }
             await _persistCredentialsAfterLogin();
             _enterOtp(
               challengeId: cid,
