@@ -8,11 +8,13 @@ import {
   Param,
   Post,
   Req,
+  Res,
   StreamableFile,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import { memoryStorage } from 'multer';
@@ -41,6 +43,11 @@ import {
   CurrentUser,
   type AuthUser,
 } from './decorators/current-user.decorator';
+
+const ANDROID_APPLE_PACKAGES: Record<string, string> = {
+  passenger: 'com.canride.passenger',
+  driver: 'com.canride.driver',
+};
 
 @Controller('auth')
 export class AuthController {
@@ -73,6 +80,35 @@ export class AuthController {
       ip: req.ip,
       userAgent: req.headers['user-agent'],
     });
+  }
+
+  /**
+   * Relays Apple's `form_post` OAuth callback back into the Android app via
+   * Chrome Custom Tabs `intent://` deep link. Reads `req.body` directly because
+   * global `ValidationPipe({ forbidNonWhitelisted: true })` would reject Apple's fields.
+   */
+  @Post('oauth/apple/callback/:app')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  oauthAppleAndroidCallback(
+    @Param('app') app: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const pkg = ANDROID_APPLE_PACKAGES[app];
+    if (!pkg) {
+      throw new BadRequestException('Unsupported app target');
+    }
+    const params = new URLSearchParams();
+    const rawBody = (req.body ?? {}) as Record<string, unknown>;
+    for (const [key, value] of Object.entries(rawBody)) {
+      if (typeof value === 'string') {
+        params.append(key, value);
+      } else if (value != null && typeof value === 'object') {
+        params.append(key, JSON.stringify(value));
+      }
+    }
+    const intentUrl = `intent://callback?${params.toString()}#Intent;package=${pkg};scheme=signinwithapple;end`;
+    return res.redirect(307, intentUrl);
   }
 
   @Post('oauth/link-phone')

@@ -96,8 +96,8 @@ class _GetOffersBarState extends State<GetOffersBar> {
           SnackBar(
             content: Text(
               state.routeRecalcFailed
-                  ? 'Route calculation failed. Adjust pickup/drop-off and try again.'
-                  : 'Waiting for driving route distance. Please wait or adjust locations.',
+                  ? 'No driving route found. Please move pickup or drop-off to a drivable road.'
+                  : 'Calculating driving route. Please wait a moment or adjust locations.',
             ),
           ),
         );
@@ -161,6 +161,11 @@ class _GetOffersBarState extends State<GetOffersBar> {
     final isSubmitting = _isSubmitting || state.isCreatingBooking;
     final needsRoute = state.serviceType == ServiceType.ride ||
         state.serviceType == ServiceType.delivery;
+    final isCalculatingRoute = needsRoute &&
+        state.from != null &&
+        state.to != null &&
+        state.isLoadingRoute &&
+        !state.canSubmitWithCurrentRoute;
     final canSubmit = state.termsAccepted &&
         state.from != null &&
         (!needsRoute || state.canSubmitWithCurrentRoute);
@@ -258,7 +263,9 @@ class _GetOffersBarState extends State<GetOffersBar> {
               duration: const Duration(milliseconds: 180),
               opacity: canSubmit && !isSubmitting ? 1 : 0.55,
               child: GtGreenButton(
-                label: isSubmitting ? 'Getting offers…' : 'Get offers',
+                label: isSubmitting
+                    ? 'Getting offers…'
+                    : (isCalculatingRoute ? 'Calculating route…' : 'Get offers'),
                 onPressed: isSubmitting ? null : () => _submit(context),
               ),
             ),

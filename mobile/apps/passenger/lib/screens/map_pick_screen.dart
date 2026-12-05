@@ -404,7 +404,7 @@ class _MapPickScreenState extends State<MapPickScreen>
                   if (_showHint) ...[
                     const SizedBox(height: 8),
                     Text(
-                      'Map move karo — pin center pe rehti hai',
+                      'Move the map — the pin stays at the center',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 12,

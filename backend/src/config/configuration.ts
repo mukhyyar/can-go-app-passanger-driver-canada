@@ -13,6 +13,10 @@ function parseTrustProxy(): number | boolean {
   return env === 'local' || env === 'development' || env === 'test' ? false : 1;
 }
 
+function resolveAppleServiceId(): string {
+  return (process.env.APPLE_SERVICE_ID ?? '').trim() || 'com.canride.auth';
+}
+
 export default () => ({
   nodeEnv: process.env.NODE_ENV ?? 'local',
   trustProxy: parseTrustProxy(),
@@ -48,10 +52,12 @@ export default () => ({
           .filter(Boolean),
       ]),
     ),
+    appleServiceId: resolveAppleServiceId(),
     appleClientIds: Array.from(
       new Set([
         'com.canride.passenger',
         'com.canride.driver',
+        resolveAppleServiceId(),
         ...(process.env.APPLE_CLIENT_IDS ?? process.env.APPLE_CLIENT_ID ?? '')
           .split(',')
           .map((s) => s.trim())

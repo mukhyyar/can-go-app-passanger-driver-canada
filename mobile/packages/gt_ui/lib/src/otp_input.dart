@@ -47,16 +47,20 @@ class GtOtpInput extends StatefulWidget {
 }
 
 class _GtOtpInputState extends State<GtOtpInput>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final TextEditingController _controller;
   late final bool _ownsController;
   final FocusNode _focus = FocusNode();
+  final GlobalKey _fieldKey = GlobalKey();
+  bool _wasFocusedBeforePause = false;
   late final AnimationController _shake;
   late final Animation<double> _shakeAnim;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _focus.addListener(_onFocusChanged);
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? TextEditingController();
     _controller.addListener(_onText);
@@ -88,12 +92,40 @@ class _GtOtpInputState extends State<GtOtpInput>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      if (_focus.hasFocus) {
+        _wasFocusedBeforePause = true;
+      }
+      return;
+    }
+    if (state == AppLifecycleState.resumed &&
+        (_wasFocusedBeforePause || _focus.hasFocus) &&
+        widget.enabled) {
+      _wasFocusedBeforePause = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.enabled) {
+          _reopenKeyboard();
+        }
+      });
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _focus.removeListener(_onFocusChanged);
     _controller.removeListener(_onText);
     if (_ownsController) _controller.dispose();
     _focus.dispose();
     _shake.dispose();
     super.dispose();
+  }
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
   }
 
   String get _digits =>
@@ -122,9 +154,46 @@ class _GtOtpInputState extends State<GtOtpInput>
     setState(() {});
   }
 
+  EditableTextState? _findEditableTextState() {
+    EditableTextState? found;
+    void visitor(Element element) {
+      if (found != null) return;
+      if (element is StatefulElement && element.state is EditableTextState) {
+        found = element.state as EditableTextState;
+        return;
+      }
+      element.visitChildElements(visitor);
+    }
+
+    _fieldKey.currentContext?.visitChildElements(visitor);
+    return found;
+  }
+
+  void _snapCursorToEnd() {
+    final end = _controller.text.length;
+    if (_controller.selection.baseOffset != end ||
+        _controller.selection.extentOffset != end) {
+      _controller.selection = TextSelection.collapsed(offset: end);
+    }
+  }
+
+  void _reopenKeyboard() {
+    if (!widget.enabled || !mounted) return;
+    if (!_focus.hasFocus) {
+      _focus.requestFocus();
+    }
+    // Always re-request keyboard + TextInput.show so returning from another app
+    // reopens the soft keyboard even when Flutter's FocusNode kept hasFocus.
+    _findEditableTextState()?.requestKeyboard();
+    SystemChannels.textInput
+        .invokeMethod<void>('TextInput.show')
+        .then((_) {}, onError: (_) {});
+  }
+
   void _tapBoxes() {
     if (!widget.enabled) return;
-    _focus.requestFocus();
+    _snapCursorToEnd();
+    _reopenKeyboard();
   }
 
   @override
@@ -147,6 +216,7 @@ class _GtOtpInputState extends State<GtOtpInput>
           final cellW =
               ((constraints.maxWidth - totalGap) / widget.length).clamp(36.0, 56.0);
           final cellH = cellW * 1.15;
+          final totalWidth = cellW * widget.length + totalGap;
 
           return Semantics(
             label: 'Verification code, ${widget.length} digits',
@@ -154,33 +224,7 @@ class _GtOtpInputState extends State<GtOtpInput>
             child: Stack(
               alignment: Alignment.center,
               children: [
-                Opacity(
-                  opacity: 0.02,
-                  child: TextField(
-                    controller: _controller,
-                    focusNode: _focus,
-                    enabled: widget.enabled,
-                    autofocus: widget.autofocus,
-                    keyboardType: TextInputType.number,
-                    textInputAction: TextInputAction.done,
-                    autofillHints: const [AutofillHints.oneTimeCode],
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(widget.length),
-                    ],
-                    style: const TextStyle(color: Colors.transparent, height: 0.1),
-                    cursorColor: Colors.transparent,
-                    decoration: const InputDecoration(
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
-                      isDense: true,
-                    ),
-                    onTap: _tapBoxes,
-                  ),
-                ),
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _tapBoxes,
+                IgnorePointer(
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: List.generate(widget.length, (i) {
@@ -205,6 +249,48 @@ class _GtOtpInputState extends State<GtOtpInput>
                         ),
                       );
                     }),
+                  ),
+                ),
+                SizedBox(
+                  width: totalWidth,
+                  height: cellH,
+                  child: Theme(
+                    data: Theme.of(context).copyWith(
+                      textSelectionTheme: const TextSelectionThemeData(
+                        selectionColor: Colors.transparent,
+                        selectionHandleColor: Colors.transparent,
+                      ),
+                    ),
+                    child: TextField(
+                      key: _fieldKey,
+                      controller: _controller,
+                      focusNode: _focus,
+                      enabled: widget.enabled,
+                      autofocus: widget.autofocus,
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const [AutofillHints.oneTimeCode],
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(widget.length),
+                      ],
+                      showCursor: false,
+                      cursorWidth: 0,
+                      enableInteractiveSelection: true,
+                      style: const TextStyle(
+                        color: Colors.transparent,
+                        fontSize: 1,
+                      ),
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        contentPadding: EdgeInsets.zero,
+                        filled: false,
+                      ),
+                      onTap: _tapBoxes,
+                    ),
                   ),
                 ),
               ],

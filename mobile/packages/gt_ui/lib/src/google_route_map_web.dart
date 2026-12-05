@@ -82,6 +82,8 @@ Widget buildGoogleMapEmbed({
   dynamic onRouteSelected,
   dynamic onRoutesLoaded,
   dynamic onRoutesLoadFailed,
+  dynamic onRoutesLoadingChanged,
+  int routeRequestId = 0,
   bool enableRouteSelection = true,
   int initialRouteIndex = 0,
   bool interactive = true,
@@ -109,6 +111,8 @@ Widget buildGoogleMapEmbed({
   // ignore: unused_local_variable
   final _ = (
     onRoutesLoadFailed,
+    onRoutesLoadingChanged,
+    routeRequestId,
     autoFitOnRouteSelect,
     animateRouteCar,
     includeSyntheticFallback,

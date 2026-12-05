@@ -103,7 +103,7 @@ class _MapBodyState extends State<_MapBody> {
     }
   }
 
-  void _cancelAdjust() {
+  void _cancelAdjust({bool recenter = false}) {
     _geoDebounce?.cancel();
     setState(() {
       _adjusting = null;
@@ -114,6 +114,9 @@ class _MapBodyState extends State<_MapBody> {
       _geocoding = false;
       _confirming = false;
     });
+    if (recenter) {
+      _mapController.recenter();
+    }
   }
 
   void _onMarkerTap(GtRouteMapAdjustField field) {
@@ -236,13 +239,15 @@ class _MapBodyState extends State<_MapBody> {
       );
 
       if (!mounted) return;
+      final prevSeq = state.routeRequestSeq;
+      final wasCenterPin = _centerPinMode;
       if (field == GtRouteMapAdjustField.to) {
         state.setTo(place);
       } else {
         state.setFrom(place);
       }
       unawaited(state.addPlaceToSearchHistory(place));
-      _cancelAdjust();
+      _cancelAdjust(recenter: wasCenterPin && state.routeRequestSeq == prevSeq);
     } finally {
       if (mounted) setState(() => _confirming = false);
     }
@@ -262,6 +267,20 @@ class _MapBodyState extends State<_MapBody> {
       }
       state.setRouteRecalcFailed(false);
       state.setAvailableRoutes(usable.isNotEmpty ? usable : routes);
+    }
+
+    if (WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => apply());
+    } else {
+      apply();
+    }
+  }
+
+  void _onRoutesLoadingChanged(bool loading) {
+    void apply() {
+      if (!mounted) return;
+      state.setRouteLoading(loading);
     }
 
     if (WidgetsBinding.instance.schedulerPhase ==
@@ -298,7 +317,7 @@ class _MapBodyState extends State<_MapBody> {
     final selected = state.selectedRoute;
     final distanceLabel = showTo && selected != null && selected.distanceKm > 0
         ? '${selected.distanceKm} km • ${_formatDuration(selected.durationMin)}'
-        : null;
+        : (showTo && state.isLoadingRoute ? 'Calculating route…' : null);
 
     final previewFromLat = adjusting == GtRouteMapAdjustField.from
         ? _previewLat
@@ -344,8 +363,10 @@ class _MapBodyState extends State<_MapBody> {
               onCameraIdle: _centerPinMode ? _onCameraIdle : null,
               initialRouteIndex: state.selectedRouteIndex,
               enableRouteSelection: false,
+              routeRequestId: state.routeRequestSeq,
               onRoutesLoaded: _onRoutesLoaded,
               onRoutesLoadFailed: _onRoutesLoadFailed,
+              onRoutesLoadingChanged: _onRoutesLoadingChanged,
               onRouteSelected: (route) {
                 void apply() {
                   if (!mounted) return;
@@ -418,7 +439,7 @@ class _MapBodyState extends State<_MapBody> {
                   onConfirm: (_previewLat != null && !_geocoding)
                       ? () => unawaited(_confirmAdjust())
                       : null,
-                  onCancel: _cancelAdjust,
+                  onCancel: () => _cancelAdjust(recenter: _centerPinMode),
                 ),
               ),
             if (state.routeRecalcFailed && showTo && adjusting == null)
@@ -432,7 +453,7 @@ class _MapBodyState extends State<_MapBody> {
                   child: const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     child: Text(
-                      'Could not calculate a driving route. Adjust locations or try again.',
+                      'No driving route found between these locations. Adjust pickup or drop-off to a drivable road.',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,

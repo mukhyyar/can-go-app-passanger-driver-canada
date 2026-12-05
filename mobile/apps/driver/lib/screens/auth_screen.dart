@@ -401,11 +401,21 @@ class _AuthScreenState extends State<AuthScreen> {
         }
       }
 
+      final serviceId = cfg.serviceId?.trim().isNotEmpty == true
+          ? cfg.serviceId!.trim()
+          : 'com.canride.auth';
+
       final credential = await SignInWithApple.getAppleIDCredential(
         scopes: [
           AppleIDAuthorizationScopes.email,
           AppleIDAuthorizationScopes.fullName,
         ],
+        webAuthenticationOptions: isApplePlatform
+            ? null
+            : WebAuthenticationOptions(
+                clientId: serviceId,
+                redirectUri: app.api.auth.appleAndroidRedirectUri('driver'),
+              ),
       );
 
       final idToken = credential.identityToken;

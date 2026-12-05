@@ -64,6 +64,8 @@ class GtGoogleRouteMap extends StatefulWidget {
     this.onRouteSelected,
     this.onRoutesLoaded,
     this.onRoutesLoadFailed,
+    this.onRoutesLoadingChanged,
+    this.routeRequestId = 0,
     this.enableRouteSelection = true,
     this.initialRouteIndex = 0,
     this.canExpand = true,
@@ -104,6 +106,10 @@ class GtGoogleRouteMap extends StatefulWidget {
   final ValueChanged<List<GtRouteOption>>? onRoutesLoaded;
   /// Called when road routing fails and no usable alternatives are available.
   final VoidCallback? onRoutesLoadFailed;
+  /// Notifies host when road route calculation starts or stops.
+  final ValueChanged<bool>? onRoutesLoadingChanged;
+  /// Monotonic nonce incremented by host to force route recalculation.
+  final int routeRequestId;
   final bool enableRouteSelection;
   final int initialRouteIndex;
   final bool canExpand;
@@ -232,6 +238,8 @@ class _GtGoogleRouteMapState extends State<GtGoogleRouteMap> {
               onRouteSelected: widget.onRouteSelected,
               onRoutesLoaded: widget.onRoutesLoaded,
               onRoutesLoadFailed: widget.onRoutesLoadFailed,
+              onRoutesLoadingChanged: widget.onRoutesLoadingChanged,
+              routeRequestId: widget.routeRequestId,
               enableRouteSelection: widget.enableRouteSelection,
               initialRouteIndex: widget.initialRouteIndex,
               interactive: isInteractive,

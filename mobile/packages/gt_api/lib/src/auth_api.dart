@@ -21,11 +21,13 @@ class OAuthProviderConfig {
   OAuthProviderConfig({
     required this.enabled,
     this.clientId,
+    this.serviceId,
     this.localMock = false,
   });
 
   final bool enabled;
   final String? clientId;
+  final String? serviceId;
   final bool localMock;
 
   factory OAuthProviderConfig.fromJson(Map<String, dynamic>? json) {
@@ -35,6 +37,7 @@ class OAuthProviderConfig {
     return OAuthProviderConfig(
       enabled: json['enabled'] == true,
       clientId: json['clientId'] as String?,
+      serviceId: json['serviceId'] as String?,
       localMock: json['localMock'] == true,
     );
   }
@@ -184,6 +187,13 @@ class AuthApi {
   Future<OAuthConfig> oauthConfig() async {
     final data = await client.get('/auth/oauth/config', auth: false);
     return OAuthConfig.fromJson(data);
+  }
+
+  /// HTTPS callback URI used by `sign_in_with_apple` on Android.
+  Uri appleAndroidRedirectUri(String app) {
+    final raw = client.baseUrl.trim();
+    final base = raw.endsWith('/') ? raw.substring(0, raw.length - 1) : raw;
+    return Uri.parse('$base/auth/oauth/apple/callback/$app');
   }
 
   Future<OAuthResult> oauthGoogle({

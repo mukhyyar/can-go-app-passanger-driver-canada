@@ -988,6 +988,7 @@ export class AuthService {
       apple: {
         enabled: appleIds.length > 0 || localMock,
         clientId: appleIds[0] ?? null,
+        serviceId: this.oauthVerify.appleServiceId(),
         localMock: localMock && appleIds.length === 0,
       },
     };

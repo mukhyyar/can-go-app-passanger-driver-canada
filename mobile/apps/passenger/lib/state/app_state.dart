@@ -1633,6 +1633,12 @@ class AppState extends ChangeNotifier {
   /// True when the latest route recalculation failed (no usable driving route).
   bool routeRecalcFailed = false;
 
+  /// True while driving routes are being fetched for the active endpoints.
+  bool isLoadingRoute = false;
+
+  /// Monotonic request id passed to the route map to trigger fresh loads.
+  int routeRequestSeq = 0;
+
   GtRouteOption? get selectedRoute =>
       availableRoutes.isNotEmpty && selectedRouteIndex < availableRoutes.length
           ? availableRoutes[selectedRouteIndex]
@@ -1654,6 +1660,18 @@ class AppState extends ChangeNotifier {
     return hasAuthoritativeDrivingRoute;
   }
 
+  bool _samePlaceCoords(Place? a, Place? b) {
+    if (a == null || b == null) return false;
+    if (!a.hasCoords || !b.hasCoords) return false;
+    return a.lat == b.lat && a.lng == b.lng;
+  }
+
+  void setRouteLoading(bool loading) {
+    if (isLoadingRoute == loading) return;
+    isLoadingRoute = loading;
+    notifyListeners();
+  }
+
   void setAvailableRoutes(List<GtRouteOption> routes) {
     availableRoutes = routes;
     if (selectedRouteIndex >= routes.length) {
@@ -1661,13 +1679,18 @@ class AppState extends ChangeNotifier {
     }
     if (routes.isNotEmpty) {
       routeRecalcFailed = false;
+      isLoadingRoute = false;
     }
     notifyListeners();
   }
 
   void setRouteRecalcFailed(bool failed) {
-    if (routeRecalcFailed == failed) return;
+    final loadingCleared = failed && isLoadingRoute;
+    if (routeRecalcFailed == failed && !loadingCleared) return;
     routeRecalcFailed = failed;
+    if (failed) {
+      isLoadingRoute = false;
+    }
     notifyListeners();
   }
 
@@ -1689,18 +1712,32 @@ class AppState extends ChangeNotifier {
   }
 
   void setFrom(Place? place) {
+    final preserveRoute = _samePlaceCoords(from, place) &&
+        hasAuthoritativeDrivingRoute &&
+        !routeRecalcFailed;
     from = place;
-    availableRoutes = const [];
-    selectedRouteIndex = 0;
-    routeRecalcFailed = false;
+    if (!preserveRoute) {
+      availableRoutes = const [];
+      selectedRouteIndex = 0;
+      routeRecalcFailed = false;
+      isLoadingRoute = false;
+      routeRequestSeq++;
+    }
     notifyListeners();
   }
 
   void setTo(Place? place) {
+    final preserveRoute = _samePlaceCoords(to, place) &&
+        hasAuthoritativeDrivingRoute &&
+        !routeRecalcFailed;
     to = place;
-    availableRoutes = const [];
-    selectedRouteIndex = 0;
-    routeRecalcFailed = false;
+    if (!preserveRoute) {
+      availableRoutes = const [];
+      selectedRouteIndex = 0;
+      routeRecalcFailed = false;
+      isLoadingRoute = false;
+      routeRequestSeq++;
+    }
     notifyListeners();
   }
 
@@ -1711,6 +1748,8 @@ class AppState extends ChangeNotifier {
     availableRoutes = const [];
     selectedRouteIndex = 0;
     routeRecalcFailed = false;
+    isLoadingRoute = false;
+    routeRequestSeq++;
     notifyListeners();
   }
 
@@ -1735,6 +1774,8 @@ class AppState extends ChangeNotifier {
     availableRoutes = const [];
     selectedRouteIndex = 0;
     routeRecalcFailed = false;
+    isLoadingRoute = false;
+    routeRequestSeq++;
     perHourDurationMinutes = null;
     rideEndsDateTime = null;
     perHourHasEnd = false;

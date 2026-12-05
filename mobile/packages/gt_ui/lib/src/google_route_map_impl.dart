@@ -37,6 +37,8 @@ Widget buildGoogleMapEmbed({
   ValueChanged<GtRouteOption>? onRouteSelected,
   ValueChanged<List<GtRouteOption>>? onRoutesLoaded,
   VoidCallback? onRoutesLoadFailed,
+  ValueChanged<bool>? onRoutesLoadingChanged,
+  int routeRequestId = 0,
   bool enableRouteSelection = true,
   int initialRouteIndex = 0,
   bool interactive = true,
@@ -69,6 +71,8 @@ Widget buildGoogleMapEmbed({
     onRouteSelected: onRouteSelected,
     onRoutesLoaded: onRoutesLoaded,
     onRoutesLoadFailed: onRoutesLoadFailed,
+    onRoutesLoadingChanged: onRoutesLoadingChanged,
+    routeRequestId: routeRequestId,
     enableRouteSelection: enableRouteSelection,
     initialRouteIndex: initialRouteIndex,
     interactive: interactive,
@@ -102,6 +106,8 @@ class _NativeRouteMap extends StatefulWidget {
     this.onRouteSelected,
     this.onRoutesLoaded,
     this.onRoutesLoadFailed,
+    this.onRoutesLoadingChanged,
+    this.routeRequestId = 0,
     this.enableRouteSelection = true,
     this.initialRouteIndex = 0,
     this.interactive = true,
@@ -131,6 +137,8 @@ class _NativeRouteMap extends StatefulWidget {
   final ValueChanged<GtRouteOption>? onRouteSelected;
   final ValueChanged<List<GtRouteOption>>? onRoutesLoaded;
   final VoidCallback? onRoutesLoadFailed;
+  final ValueChanged<bool>? onRoutesLoadingChanged;
+  final int routeRequestId;
   final bool enableRouteSelection;
   final int initialRouteIndex;
   final bool interactive;
@@ -189,9 +197,17 @@ class _NativeRouteMapState extends State<_NativeRouteMap> {
   static BitmapDescriptor? _cachedPinA;
   static BitmapDescriptor? _cachedPinB;
   static final Map<String, List<GtRouteOption>> _routeCache = {};
+  static int _preferredGoogleHeaderMode = 0;
 
   bool _suppressCarUpdates = false;
   bool _isFittingBounds = false;
+  bool _isLoadingRoutes = false;
+
+  void _notifyLoadingChanged(bool loading) {
+    if (_isLoadingRoutes == loading) return;
+    _isLoadingRoutes = loading;
+    widget.onRoutesLoadingChanged?.call(loading);
+  }
 
   bool get _hasRoute => widget.toLat != null && widget.toLng != null;
 
@@ -552,7 +568,8 @@ class _NativeRouteMapState extends State<_NativeRouteMap> {
     if (oldWidget.fromLat != widget.fromLat ||
         oldWidget.fromLng != widget.fromLng ||
         oldWidget.toLat != widget.toLat ||
-        oldWidget.toLng != widget.toLng) {
+        oldWidget.toLng != widget.toLng ||
+        oldWidget.routeRequestId != widget.routeRequestId) {
       _fitted = false;
       _userMovedCamera = false;
       _routes = const [];
@@ -565,6 +582,7 @@ class _NativeRouteMapState extends State<_NativeRouteMap> {
       if (_hasRoute) {
         unawaited(_loadRoute());
       } else {
+        _notifyLoadingChanged(false);
         setState(() {});
         _fitBounds();
       }
@@ -734,6 +752,7 @@ class _NativeRouteMapState extends State<_NativeRouteMap> {
         _routeCache[cacheKey]!.isNotEmpty) {
       final cached = _routeCache[cacheKey]!;
       if (!mounted || gen != _loadRouteGeneration) return;
+      _notifyLoadingChanged(false);
       final selectedIdx = widget.initialRouteIndex
           .clamp(0, math.max(0, cached.length - 1))
           .toInt();
@@ -757,116 +776,126 @@ class _NativeRouteMapState extends State<_NativeRouteMap> {
       return;
     }
 
+    _notifyLoadingChanged(true);
     List<GtRouteOption> loadedRoutes = const [];
 
-    // 1. Primary: Google Directions (authoritative when it returns any routes)
     try {
-      loadedRoutes = await _fetchGoogleDirections(
-        widget.fromLat,
-        widget.fromLng,
-        widget.toLat!,
-        widget.toLng!,
-      );
-    } catch (_) {}
-    if (!mounted || gen != _loadRouteGeneration) return;
-
-    // Fallbacks only when Google returns zero usable routes — never pad or
-    // replace a successful Google response with Nest/OSRM/synthetic alts.
-    if (loadedRoutes.isEmpty) {
+      // 1. Primary: Google Directions (authoritative when it returns any routes)
       try {
-        final uri = Uri.parse('$_normalizedApiBase/maps/route');
-        final client = HttpClient();
-        client.connectionTimeout = const Duration(seconds: 4);
-        final req = await client.postUrl(uri);
-        req.headers.contentType = ContentType.json;
-        req.write(
-          jsonEncode({
-            'fromLat': widget.fromLat,
-            'fromLng': widget.fromLng,
-            'toLat': widget.toLat,
-            'toLng': widget.toLng,
-          }),
-        );
-        final res = await req.close().timeout(const Duration(seconds: 5));
-        final body = await res.transform(utf8.decoder).join();
-        client.close(force: true);
-
-        final backendRoutes = _parseRoutesFromBody(body);
-        if (backendRoutes.isNotEmpty) {
-          loadedRoutes = backendRoutes;
-        }
-      } catch (_) {}
-    }
-    if (!mounted || gen != _loadRouteGeneration) return;
-
-    if (loadedRoutes.isEmpty) {
-      try {
-        final osrmRoutes = await _fetchOsrmRoute(
+        loadedRoutes = await _fetchGoogleDirections(
           widget.fromLat,
           widget.fromLng,
           widget.toLat!,
           widget.toLng!,
         );
-        if (osrmRoutes.isNotEmpty) {
-          loadedRoutes = osrmRoutes;
-        }
       } catch (_) {}
-    }
-    if (!mounted || gen != _loadRouteGeneration) return;
+      if (!mounted || gen != _loadRouteGeneration) return;
 
-    // Straight-line only when every road provider failed (optional).
-    if (loadedRoutes.isEmpty) {
-      if (!widget.includeSyntheticFallback) {
-        setState(() {
-          _routes = const [];
-          _routePoints = const [];
-          _updateCachedPolylines();
-          _updateCachedStaticMarkers();
-        });
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || gen != _loadRouteGeneration) return;
-          widget.onRoutesLoaded?.call(const []);
-          widget.onRoutesLoadFailed?.call();
-        });
-        return;
+      // Fallbacks only when Google returns zero usable routes — never pad or
+      // replace a successful Google response with Nest/OSRM/synthetic alts.
+      if (loadedRoutes.isEmpty) {
+        try {
+          final uri = Uri.parse('$_normalizedApiBase/maps/route');
+          final client = HttpClient();
+          client.connectionTimeout = const Duration(seconds: 4);
+          final req = await client.postUrl(uri);
+          req.headers.contentType = ContentType.json;
+          req.write(
+            jsonEncode({
+              'fromLat': widget.fromLat,
+              'fromLng': widget.fromLng,
+              'toLat': widget.toLat,
+              'toLng': widget.toLng,
+            }),
+          );
+          final res = await req.close().timeout(const Duration(seconds: 5));
+          final body = await res.transform(utf8.decoder).join();
+          client.close(force: true);
+
+          final backendRoutes = _parseRoutesFromBody(body);
+          if (backendRoutes.isNotEmpty) {
+            loadedRoutes = backendRoutes;
+          }
+        } catch (_) {}
       }
-      final pts = [_fromCommitted, toCommitted];
-      loadedRoutes = [
-        GtRouteOption(
-          id: 'fallback_0',
-          summary: 'Direct route',
-          distanceKm: 0,
-          durationMin: 0,
-          points: pts,
-          isFastest: true,
-        ),
-      ];
-    }
+      if (!mounted || gen != _loadRouteGeneration) return;
 
-    if (loadedRoutes.isNotEmpty) {
-      _routeCache[cacheKey] = loadedRoutes;
-    }
+      if (loadedRoutes.isEmpty) {
+        try {
+          final osrmRoutes = await _fetchOsrmRoute(
+            widget.fromLat,
+            widget.fromLng,
+            widget.toLat!,
+            widget.toLng!,
+          );
+          if (osrmRoutes.isNotEmpty) {
+            loadedRoutes = osrmRoutes;
+          }
+        } catch (_) {}
+      }
+      if (!mounted || gen != _loadRouteGeneration) return;
 
-    if (!mounted || gen != _loadRouteGeneration) return;
-    final selectedIdx = widget.initialRouteIndex
-        .clamp(0, math.max(0, loadedRoutes.length - 1))
-        .toInt();
-    final activePoints = loadedRoutes[selectedIdx].points.cast<LatLng>();
+      // Straight-line only when every road provider failed (optional).
+      if (loadedRoutes.isEmpty) {
+        if (!widget.includeSyntheticFallback) {
+          setState(() {
+            _routes = const [];
+            _routePoints = const [];
+            _updateCachedPolylines();
+            _updateCachedStaticMarkers();
+          });
+          if (!_userMovedCamera) {
+            unawaited(_fitBounds());
+          }
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || gen != _loadRouteGeneration) return;
+            widget.onRoutesLoaded?.call(const []);
+            widget.onRoutesLoadFailed?.call();
+          });
+          return;
+        }
+        final pts = [_fromCommitted, toCommitted];
+        loadedRoutes = [
+          GtRouteOption(
+            id: 'fallback_0',
+            summary: 'Direct route',
+            distanceKm: 0,
+            durationMin: 0,
+            points: pts,
+            isFastest: true,
+          ),
+        ];
+      }
 
-    setState(() {
-      _routes = loadedRoutes;
-      _selectedRouteIndex = selectedIdx;
-      _routePoints = activePoints;
-      _updateCachedPolylines();
-      _updateCachedStaticMarkers();
-    });
+      if (loadedRoutes.isNotEmpty) {
+        _routeCache[cacheKey] = loadedRoutes;
+      }
 
-    widget.onRoutesLoaded?.call(loadedRoutes);
-    widget.onRouteSelected?.call(loadedRoutes[selectedIdx]);
+      if (!mounted || gen != _loadRouteGeneration) return;
+      final selectedIdx = widget.initialRouteIndex
+          .clamp(0, math.max(0, loadedRoutes.length - 1))
+          .toInt();
+      final activePoints = loadedRoutes[selectedIdx].points.cast<LatLng>();
 
-    unawaited(_startCar(activePoints));
-    if (!_userMovedCamera) {
-      _fitBounds(extra: activePoints);
+      setState(() {
+        _routes = loadedRoutes;
+        _selectedRouteIndex = selectedIdx;
+        _routePoints = activePoints;
+        _updateCachedPolylines();
+        _updateCachedStaticMarkers();
+      });
+
+      widget.onRoutesLoaded?.call(loadedRoutes);
+      widget.onRouteSelected?.call(loadedRoutes[selectedIdx]);
+
+      unawaited(_startCar(activePoints));
+      if (!_userMovedCamera) {
+        _fitBounds(extra: activePoints);
+      }
+    } finally {
+      if (mounted && gen == _loadRouteGeneration) {
+        _notifyLoadingChanged(false);
+      }
     }
   }
 
@@ -926,33 +955,34 @@ class _NativeRouteMapState extends State<_NativeRouteMap> {
           ? 'com.canride.passenger'
           : 'com.canride.driver';
 
-      // 1. Try with both iOS and Android headers for primary bundle
-      var data = await queryGoogleDirections(
-        iosBundle: resolvedBundle,
-        androidPkg: resolvedBundle,
-      );
+      final headerModes = <({String? ios, String? android})>[
+        (ios: resolvedBundle, android: resolvedBundle),
+        (ios: resolvedBundle, android: null),
+        (ios: altBundle, android: null),
+        (ios: null, android: null),
+      ];
+      final startIdx = _preferredGoogleHeaderMode.clamp(0, headerModes.length - 1);
+      final orderedIndices = <int>[
+        startIdx,
+        for (var i = 0; i < headerModes.length; i++)
+          if (i != startIdx) i,
+      ];
 
-      // 2. If rejected, try iOS header only (handles keys restricted to iOS apps in GCP)
-      if (data == null || data['status'] == 'REQUEST_DENIED') {
-        final iosOnly = await queryGoogleDirections(iosBundle: resolvedBundle);
-        if (iosOnly != null && iosOnly['status'] == 'OK') {
-          data = iosOnly;
+      Map<String, dynamic>? data;
+      for (final idx in orderedIndices) {
+        final mode = headerModes[idx];
+        final resp = await queryGoogleDirections(
+          iosBundle: mode.ios,
+          androidPkg: mode.android,
+        );
+        if (resp == null) {
+          // Network/timeout failure won't be cured by different restriction headers.
+          break;
         }
-      }
-
-      // 3. If still rejected, try alternate bundle (driver <-> passenger)
-      if (data == null || data['status'] == 'REQUEST_DENIED') {
-        final altData = await queryGoogleDirections(iosBundle: altBundle);
-        if (altData != null && altData['status'] == 'OK') {
-          data = altData;
-        }
-      }
-
-      // 4. If still rejected, try without restriction headers
-      if (data == null || data['status'] == 'REQUEST_DENIED') {
-        final noHeaders = await queryGoogleDirections();
-        if (noHeaders != null && noHeaders['status'] == 'OK') {
-          data = noHeaders;
+        data = resp;
+        if (resp['status']?.toString() != 'REQUEST_DENIED') {
+          _preferredGoogleHeaderMode = idx;
+          break;
         }
       }
 

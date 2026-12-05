@@ -37,6 +37,10 @@ export class OAuthVerifyService {
     return this.config.get<string[]>('oauth.appleClientIds') ?? [];
   }
 
+  appleServiceId(): string {
+    return this.config.get<string>('oauth.appleServiceId') ?? 'com.canride.auth';
+  }
+
   async verifyGoogleIdToken(idToken: string): Promise<OAuthIdentity> {
     const audiences = this.googleAudiences();
     if (!audiences.length) {

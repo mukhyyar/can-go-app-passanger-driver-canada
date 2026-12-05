@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gt_mock/gt_mock.dart';
 import 'package:gt_ui/gt_ui.dart';
 import 'package:passenger/screens/book/get_offers_bar.dart';
 import 'package:passenger/state/app_state.dart';
@@ -70,5 +71,65 @@ void main() {
     await tester.tap(find.byType(GtGreenButton));
     await tester.pump();
     expect(find.text('Please select a pickup location'), findsOneWidget);
+  });
+
+  testWidgets('GetOffersBar shows Calculating route label and snackbar while loading',
+      (tester) async {
+    final state = AppState();
+    state.setFrom(MockData.places.first);
+    state.setTo(MockData.places.last);
+    state.setRouteLoading(true);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppState>.value(
+        value: state,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Consumer<AppState>(
+              builder: (_, s, __) => GetOffersBar(state: s),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Calculating route…'), findsOneWidget);
+    await tester.tap(find.byType(GtGreenButton));
+    await tester.pump();
+    expect(
+      find.text('Calculating driving route. Please wait a moment or adjust locations.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('GetOffersBar shows unroutable snackbar when route calculation fails',
+      (tester) async {
+    final state = AppState();
+    state.setFrom(MockData.places.first);
+    state.setTo(MockData.places.last);
+    state.setRouteRecalcFailed(true);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppState>.value(
+        value: state,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Consumer<AppState>(
+              builder: (_, s, __) => GetOffersBar(state: s),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Get offers'), findsOneWidget);
+    await tester.tap(find.byType(GtGreenButton));
+    await tester.pump();
+    expect(
+      find.text('No driving route found. Please move pickup or drop-off to a drivable road.'),
+      findsOneWidget,
+    );
   });
 }

@@ -80,9 +80,80 @@ void main() {
         ),
       ]);
       state.setRouteRecalcFailed(true);
+      final prevSeq = state.routeRequestSeq;
       state.setFrom(MockData.places.first);
       expect(state.availableRoutes, isEmpty);
       expect(state.routeRecalcFailed, isFalse);
+      expect(state.routeRequestSeq, greaterThan(prevSeq));
+    });
+
+    test('setFrom/setTo with identical coords preserves valid authoritative route', () {
+      final state = AppState();
+      final from = MockData.places.first;
+      final to = MockData.places.last;
+      state.setFrom(from);
+      state.setTo(to);
+      state.setAvailableRoutes(const [
+        GtRouteOption(
+          id: 'r1',
+          summary: 'Via Hwy 2 S',
+          distanceKm: 12.4,
+          durationMin: 18,
+          isFastest: true,
+        ),
+      ]);
+      final prevSeq = state.routeRequestSeq;
+
+      state.setFrom(Place(
+        id: 'pin-from-copy',
+        label: 'Adjusted label',
+        subtitle: '',
+        lat: from.lat,
+        lng: from.lng,
+      ));
+      expect(state.availableRoutes, hasLength(1));
+      expect(state.canSubmitWithCurrentRoute, isTrue);
+      expect(state.routeRequestSeq, prevSeq);
+
+      state.setTo(Place(
+        id: 'pin-to-copy',
+        label: 'Adjusted to label',
+        subtitle: '',
+        lat: to.lat,
+        lng: to.lng,
+      ));
+      expect(state.availableRoutes, hasLength(1));
+      expect(state.canSubmitWithCurrentRoute, isTrue);
+      expect(state.routeRequestSeq, prevSeq);
+    });
+
+    test('setFrom/setTo with changed coords clears routes and increments request seq', () {
+      final state = AppState();
+      final from = MockData.places.first;
+      final to = MockData.places.last;
+      state.setFrom(from);
+      state.setTo(to);
+      state.setAvailableRoutes(const [
+        GtRouteOption(
+          id: 'r1',
+          summary: 'Via Hwy 2 S',
+          distanceKm: 12.4,
+          durationMin: 18,
+          isFastest: true,
+        ),
+      ]);
+      final prevSeq = state.routeRequestSeq;
+
+      state.setFrom(Place(
+        id: 'moved-from',
+        label: 'Moved Pickup',
+        subtitle: '',
+        lat: from.lat + 0.01,
+        lng: from.lng + 0.01,
+      ));
+      expect(state.availableRoutes, isEmpty);
+      expect(state.routeRecalcFailed, isFalse);
+      expect(state.routeRequestSeq, prevSeq + 1);
     });
 
     test('per-hour without dropoff does not require driving route', () {
