@@ -180,22 +180,11 @@ class _SupportScreenState extends State<SupportScreen> {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.email_outlined, color: GtColors.orange),
-                  title: const Text('support@can-go.ca'),
-                  subtitle: const Text('Bookings, payments, account'),
+                  title: const Text('support@can-rides.ca'),
+                  subtitle: const Text('Bookings, payments, partners, and account'),
                   onTap: () {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Email support@can-go.ca')),
-                    );
-                  },
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.handshake_outlined, color: GtColors.orange),
-                  title: const Text('partner@can-go.ca'),
-                  subtitle: const Text('Drivers, agents, business'),
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Email partner@can-go.ca')),
+                      const SnackBar(content: Text('Email support@can-rides.ca')),
                     );
                   },
                 ),

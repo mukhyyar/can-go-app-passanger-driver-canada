@@ -376,7 +376,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
       onStopTripForSafety: _canCancel ? _confirmCancel : null,
       onContactSupport: () {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Support contact: partner@can-go.ca')),
+          const SnackBar(content: Text('Support contact: support@can-rides.ca')),
         );
       },
     );

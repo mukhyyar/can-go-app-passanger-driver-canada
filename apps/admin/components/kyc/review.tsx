@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 import { api, apiForm } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useToast } from '../toast';
-import { ImpersonateButton } from '../impersonate';
+import { ImpersonateModal } from '../impersonate';
+import { KycActionMenu } from './action-menu';
 import {
   canPerm,
   downloadText,
@@ -59,6 +60,7 @@ type DialogState =
   | { kind: 'suspend' }
   | { kind: 'unsuspend' }
   | { kind: 'add-flag' }
+  | { kind: 'impersonate' }
   | null;
 
 export function KycReviewWorkspace({ driverId }: { driverId: string }) {
@@ -72,7 +74,6 @@ export function KycReviewWorkspace({ driverId }: { driverId: string }) {
   const [selectedType, setSelectedType] = useState<string>('license');
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [adminNote, setAdminNote] = useState('');
-  const [menuOpen, setMenuOpen] = useState(false);
   const [compare, setCompare] = useState(false);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [overrideReason, setOverrideReason] = useState('');
@@ -332,32 +333,29 @@ export function KycReviewWorkspace({ driverId }: { driverId: string }) {
               Compare Identity
             </button>
           )}
-          <div className="kyc-menu-wrap">
-            <button className="btn ghost sm" type="button" onClick={() => setMenuOpen((o) => !o)} aria-label="More admin actions">
-              More
-            </button>
-            {menuOpen && (
-              <div className="kyc-pop right" onMouseLeave={() => setMenuOpen(false)}>
+          <KycActionMenu label="More" ariaLabel="More admin actions">
+            {(close) => (
+              <>
                 {canEdit && (
-                  <button type="button" className="menu-item" onClick={() => { setDialog({ kind: 'edit-applicant' }); setMenuOpen(false); }}>
+                  <button type="button" className="menu-item" onClick={() => { setDialog({ kind: 'edit-applicant' }); close(); }}>
                     Edit Applicant
                   </button>
                 )}
                 {canUpload && (
-                  <button type="button" className="menu-item" onClick={() => { setDialog({ kind: 'upload', mode: 'add' }); setMenuOpen(false); }}>
+                  <button type="button" className="menu-item" onClick={() => { setDialog({ kind: 'upload', mode: 'add' }); close(); }}>
                     Add Document
                   </button>
                 )}
-                <button type="button" className="menu-item" onClick={() => { void exportSummary(); setMenuOpen(false); }}>
+                <button type="button" className="menu-item" onClick={() => { void exportSummary(); close(); }}>
                   Export KYC Summary
                 </button>
                 {canReopen && (
-                  <button type="button" className="menu-item" onClick={() => { setDialog({ kind: 'reopen' }); setMenuOpen(false); }}>
+                  <button type="button" className="menu-item" onClick={() => { setDialog({ kind: 'reopen' }); close(); }}>
                     Reopen KYC
                   </button>
                 )}
                 {canOverride && (
-                  <button type="button" className="menu-item" onClick={() => { setDialog({ kind: 'reset' }); setMenuOpen(false); }}>
+                  <button type="button" className="menu-item" onClick={() => { setDialog({ kind: 'reset' }); close(); }}>
                     Reset KYC
                   </button>
                 )}
@@ -366,44 +364,55 @@ export function KycReviewWorkspace({ driverId }: { driverId: string }) {
                   className="menu-item"
                   onClick={() => {
                     document.querySelector('.kyc-audit')?.scrollIntoView({ behavior: 'smooth' });
-                    setMenuOpen(false);
+                    close();
                   }}
                 >
                   View audit
                 </button>
-                <a href={`/drivers/${data.id}`} onClick={() => setMenuOpen(false)}>
+                <a href={`/drivers/${data.id}`} onClick={close}>
                   View driver
                 </a>
-                <a href={`/users/${data.userId}`} onClick={() => setMenuOpen(false)}>
+                <a href={`/users/${data.userId}`} onClick={close}>
                   View user
                 </a>
                 {data.vehicles[0] && (
-                  <a href={`/vehicles?q=${encodeURIComponent(data.vehicles[0].plate)}`} onClick={() => setMenuOpen(false)}>
+                  <a href={`/vehicles?q=${encodeURIComponent(data.vehicles[0].plate)}`} onClick={close}>
                     View vehicle
                   </a>
                 )}
-                <button type="button" className="menu-item" onClick={() => { void copyText('Driver ID', data.id); setMenuOpen(false); }}>
+                <button type="button" className="menu-item" onClick={() => { void copyText('Driver ID', data.id); close(); }}>
                   Copy driver ID
                 </button>
-                <button type="button" className="menu-item" onClick={() => { void copyText('User ID', data.userId); setMenuOpen(false); }}>
+                <button type="button" className="menu-item" onClick={() => { void copyText('User ID', data.userId); close(); }}>
                   Copy user ID
                 </button>
-                <ImpersonateButton userId={data.userId} name={data.fullName} variant="menu" />
+                {canPerm(me?.permissions, 'users.impersonate') && (
+                  <button
+                    type="button"
+                    className="menu-item"
+                    onClick={() => {
+                      setDialog({ kind: 'impersonate' });
+                      close();
+                    }}
+                  >
+                    Login as driver
+                  </button>
+                )}
                 {canSuspend && (
                   <button
                     type="button"
                     className="menu-item"
                     onClick={() => {
                       setDialog({ kind: data.user.isSuspended ? 'unsuspend' : 'suspend' });
-                      setMenuOpen(false);
+                      close();
                     }}
                   >
                     {data.user.isSuspended ? 'Unsuspend' : 'Suspend'}
                   </button>
                 )}
-              </div>
+              </>
             )}
-          </div>
+          </KycActionMenu>
         </div>
       </header>
 
@@ -991,6 +1000,15 @@ export function KycReviewWorkspace({ driverId }: { driverId: string }) {
               });
             }, 'Flag added')
           }
+        />
+      )}
+      {dialog?.kind === 'impersonate' && (
+        <ImpersonateModal
+          userId={data.userId}
+          name={data.fullName}
+          hasDriver
+          defaultRole="DRIVER"
+          onClose={() => setDialog(null)}
         />
       )}
     </div>

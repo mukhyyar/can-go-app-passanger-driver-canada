@@ -7,7 +7,7 @@ export default function Page() {
       slug="feedback"
       kicker="Product"
       fallbackTitle="Feedback"
-      fallbackBody="Tell us what to improve in booking, offers, or the map. Email support@can-go.ca with the subject Feedback."
+      fallbackBody="Tell us what to improve in booking, offers, or the map. Email support@can-rides.ca with the subject Feedback."
     />
   );
 }

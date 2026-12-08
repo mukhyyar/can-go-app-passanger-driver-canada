@@ -7,11 +7,14 @@ import {
   IsEmail,
   IsEnum,
   IsIn,
+  IsInt,
   IsNumber,
   IsObject,
   IsOptional,
   IsString,
   Matches,
+  Max,
+  Min,
   MinLength,
 } from 'class-validator';
 import { UserRole, DriverApprovalStatus } from '@prisma/client';
@@ -24,6 +27,17 @@ export class ImpersonateDto {
   @IsOptional()
   @IsBoolean()
   readOnly?: boolean;
+
+  @IsOptional()
+  @IsIn(['PASSENGER', 'DRIVER'])
+  asRole?: 'PASSENGER' | 'DRIVER';
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(5)
+  @Max(60)
+  ttlMinutes?: number;
 }
 
 export class ReviewPayoutDetailsDto {

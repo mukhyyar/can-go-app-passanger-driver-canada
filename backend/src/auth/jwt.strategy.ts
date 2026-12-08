@@ -43,6 +43,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       });
     }
 
+    let impExpiresAt: string | undefined;
     if (payload.imp && payload.impSid) {
       const imp = await this.prisma.impersonationSession.findUnique({
         where: { id: payload.impSid },
@@ -55,6 +56,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       ) {
         throw new UnauthorizedException('Impersonation session expired');
       }
+      impExpiresAt = imp.expiresAt.toISOString();
     }
 
     const permissions =
@@ -74,6 +76,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
             by: payload.impBy,
             sessionId: payload.impSid,
             readOnly: payload.ro === true,
+            expiresAt: impExpiresAt,
           }
         : undefined,
     };

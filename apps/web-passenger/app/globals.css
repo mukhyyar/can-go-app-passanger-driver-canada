@@ -1253,6 +1253,13 @@ button {
   font-size: 17px;
 }
 
+.md-body h4 {
+  margin: 18px 0 6px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
 .md-body ul {
   padding-left: 1.2em;
 }

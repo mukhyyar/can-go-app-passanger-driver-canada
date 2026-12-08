@@ -2,24 +2,45 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { api, hasPermission } from '../lib/api';
+import { useAuth } from '../lib/auth';
 
 type Live = Record<string, number>;
 
 export function DriverNotices() {
+  const { token, me } = useAuth();
+  const canView = Boolean(token) && hasPermission(me?.permissions, 'dashboard.view');
   const [open, setOpen] = useState(false);
   const [live, setLive] = useState<Live | null>(null);
 
   useEffect(() => {
+    if (!canView) return;
+
+    let active = true;
     function pull() {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
       api<{ live: Live }>('/admin/dashboard/kpis?range=today')
-        .then((d) => setLive(d.live))
+        .then((d) => {
+          if (active) setLive(d.live);
+        })
         .catch(() => undefined);
     }
+
+    function onVisibility() {
+      if (document.visibilityState === 'visible') pull();
+    }
+
     pull();
     const t = setInterval(pull, 20000);
-    return () => clearInterval(t);
-  }, []);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      active = false;
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [canView]);
 
   const items = [
     { href: '/kyc', label: 'Drivers pending KYC', value: live?.pendingKyc ?? 0 },

@@ -99,7 +99,7 @@ class InstructionsScreen extends StatelessWidget {
             child: OutlinedButton(
               onPressed: () {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Contact: partner@can-go.ca')),
+                  const SnackBar(content: Text('Contact: support@can-rides.ca')),
                 );
               },
               style: OutlinedButton.styleFrom(

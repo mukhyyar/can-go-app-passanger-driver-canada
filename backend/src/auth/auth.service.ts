@@ -927,7 +927,11 @@ export class AuthService {
 
   async consumeImpersonation(
     rawToken: string,
-    meta?: { userAgent?: string; ip?: string },
+    meta?: {
+      userAgent?: string;
+      ip?: string;
+      asRole?: 'PASSENGER' | 'DRIVER';
+    },
   ) {
     await this.requireDb();
     if (!rawToken?.trim()) {
@@ -938,7 +942,12 @@ export class AuthService {
       .digest('hex');
     const session = await this.prisma.impersonationSession.findUnique({
       where: { tokenHash },
-      include: { target: true, admin: true },
+      include: {
+        target: {
+          include: { passengerProfile: true, driverProfile: true },
+        },
+        admin: true,
+      },
     });
     if (!session || session.revokedAt) {
       throw new UnauthorizedException('Invalid impersonation token');
@@ -946,21 +955,55 @@ export class AuthService {
     if (session.expiresAt.getTime() < Date.now()) {
       throw new UnauthorizedException('Impersonation token expired');
     }
-    if (session.consumedAt) {
+    const loginLink = await this.prisma.userLoginLink.findUnique({
+      where: { tokenHash },
+    });
+    if (loginLink?.revokedAt) {
+      throw new UnauthorizedException('Login link has been revoked');
+    }
+    const isReusableLoginLink = Boolean(
+      loginLink && !loginLink.singleUse && !loginLink.revokedAt,
+    );
+    if (session.consumedAt && !isReusableLoginLink) {
       throw new UnauthorizedException('Impersonation token already used');
     }
     if (session.target.isSuspended || session.target.archivedAt) {
       throw new ForbiddenException('Target account is suspended');
     }
 
+    let resolvedRole: UserRole = session.target.role;
+    if (meta?.asRole === 'DRIVER') {
+      if (
+        session.target.role !== UserRole.DRIVER &&
+        !session.target.driverProfile
+      ) {
+        throw new ForbiddenException('User does not have a driver profile');
+      }
+      resolvedRole = UserRole.DRIVER;
+    } else if (meta?.asRole === 'PASSENGER') {
+      if (
+        session.target.role !== UserRole.PASSENGER &&
+        !session.target.passengerProfile
+      ) {
+        throw new ForbiddenException('User does not have a passenger profile');
+      }
+      resolvedRole = UserRole.PASSENGER;
+    }
+
     await this.prisma.impersonationSession.update({
       where: { id: session.id },
-      data: { consumedAt: new Date() },
+      data: { consumedAt: session.consumedAt ?? new Date() },
     });
+    if (loginLink) {
+      await this.prisma.userLoginLink.update({
+        where: { id: loginLink.id },
+        data: { usedAt: new Date() },
+      });
+    }
 
     const tokens = await this.tokens.issueImpersonationAccess({
       targetUserId: session.targetUserId,
-      targetRole: session.target.role,
+      targetRole: resolvedRole,
       adminId: session.adminId,
       impersonationSessionId: session.id,
       readOnly: session.readOnly,
@@ -979,11 +1022,8 @@ export class AuthService {
 
     return {
       ...tokens,
-      user: this.publicUser({
-        ...session.target,
-        passengerProfile: null,
-        driverProfile: null,
-      }),
+      adminUrl: this.config.get<string>('admin.adminWebBase'),
+      user: this.publicUser(session.target, resolvedRole),
     };
   }
 

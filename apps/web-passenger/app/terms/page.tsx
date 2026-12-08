@@ -2,9 +2,9 @@
 
 import { CmsPageView } from '../../components/cms-page-view';
 
-const TERMS_SERVICE_MD = `*Last updated: March 2026*
+const TERMS_SERVICE_MD = `*Last updated: December 2026*
 
-Welcome to **CAN-RIDE**. This Service Agreement ("Agreement") governs your access to and use of the CAN-RIDE marketplace website, applications, content, and transfer booking services across Canada.
+Welcome to **CAN-RIDE**. This Service Agreement ("Agreement") governs your access to and use of the CAN-RIDE marketplace website, mobile applications, content, and transfer booking services across Canada.
 
 By accessing or using CAN-RIDE as a passenger, carrier, or driver, you agree to be bound by these terms.
 
@@ -22,24 +22,24 @@ CAN-RIDE operates an online marketplace technology platform connecting passenger
 
 ### 2. User Accounts & Eligibility
 
-- **Age & Eligibility:** You must be at least 18 years of age (or the age of majority in your province) to create an account and book rides.
-- **Accuracy of Information:** You agree to maintain accurate, truthful, and up-to-date account information, including your legal name, verified mobile phone number, and payment details.
-- **Security:** You are responsible for safeguarding your login credentials and one-time verification codes. You must immediately notify CAN-RIDE of any unauthorized account activity.
+- **Age & Eligibility:** You must be at least 18 years of age (or the age of majority in your Canadian province or territory) to create an account and book rides.
+- **Accuracy of Information:** You agree to maintain accurate, truthful, and up-to-date account information, including your legal name, verified email or mobile phone number, and payment details.
+- **Security:** You are responsible for safeguarding your login credentials, federated sign-in accounts (Google Sign-In or Sign in with Apple), and one-time verification codes. You must immediately notify CAN-RIDE of any unauthorized account activity.
 
 ---
 
 ### 3. Tender-Based Bidding & Pricing Transparency
 
 - **Tender Marketplace:** Passengers initiate a ride tender by submitting pickup location, drop-off location, schedule, and requested vehicle class. Available Drivers in the zone submit binding offers.
-- **Transparent Selection:** Each offer displays the vehicle class, actual vehicle photo, driver hospitality rating, and total fare. Passengers choose the offer that best meets their preferences.
-- **Server-Authoritative Pricing:** All fares shown in the app and website are server-authoritative. The accepted bid price is the final base price for the trip, plus applicable Canadian taxes (GST/HST/PST) itemized before payment.
+- **Transparent Selection:** Each offer displays the vehicle class, actual vehicle photo, driver hospitality rating, and fare. Passengers choose the offer that best meets their preferences.
+- **Server-Authoritative Pricing:** All fares shown in the app and website are server-authoritative. The accepted bid price, together with any applicable platform/service fees and Canadian taxes (GST/HST/PST/QST), is clearly itemized before payment.
 - **No Surge Multipliers:** Fares are set directly by driver competition, not arbitrary surge pricing meters.
 
 ---
 
 ### 4. Payments, Authorizations & Receipts
 
-- **Payment Processing:** Payment is processed securely through PCI-DSS Level 1 certified payment gateways. By booking an offer, you authorize CAN-RIDE to capture the total fare on your payment method.
+- **Payment Processing:** Payments and driver payouts are processed securely through PCI-DSS Level 1 certified payment gateways (including Stripe). By booking an offer, you authorize CAN-RIDE to charge the total itemized amount to your selected payment method.
 - **When You Pay:** No charge is made while you review bids. Payment authorization or capture occurs when you choose and confirm an offer.
 - **Receipts:** An electronic itemized receipt is generated upon trip completion and emailed to your registered address or stored in your trip history.
 - **Cash Payments Prohibited:** Cash payments outside the platform for app-booked rides are strictly prohibited and violate this Agreement.
@@ -60,7 +60,7 @@ CAN-RIDE operates an online marketplace technology platform connecting passenger
 All users of the CAN-RIDE platform agree to maintain professional courtesy, safety, and mutual respect.
 
 - **Zero Tolerance Policy:** Discrimination, harassment, threatening conduct, violence, carrying unauthorized hazardous materials, or damaging vehicles is strictly forbidden and results in immediate permanent account termination.
-- **Compliance with Laws:** Drivers and passengers must comply with all applicable Canadian federal, provincial, and municipal transportation regulations, including seatbelt usage, child restraint laws, and traffic safety rules.
+- **Compliance with Laws & Licensing:** Drivers and passengers must comply with all applicable Canadian federal, provincial, territorial, and municipal transportation regulations, including seatbelt usage, child restraint laws, and traffic safety rules. Drivers must hold the class of driver's licence required by the applicable Canadian province or territory and transportation service (for example, a Class 1, 2, or 4 driver's licence for eligible TNC drivers in Alberta), and must maintain valid commercial or TNC insurance, vehicle registration, and vehicle safety inspection certificates.
 - **Ratings & Hospitality Score:** Travelers rate drivers on greeting, vehicle cleanliness, luggage assistance, and driving comfort. Disparaging, fraudulent, or retaliatory reviews are reviewed by ops and removed.
 
 ---
@@ -75,10 +75,10 @@ To the maximum extent permitted by applicable law:
 
 ### 8. Governing Law & Dispute Resolution
 
-This Agreement is governed by and construed in accordance with the laws of the Province of Ontario and the federal laws of Canada applicable therein.
+This Agreement is governed by the federal laws of Canada and the applicable provincial or territorial laws of the Canadian jurisdiction in which the ride or service takes place (or where you reside, as required by mandatory Canadian consumer protection laws).
 
-- **Informal Resolution:** Before initiating formal proceedings, you agree to contact CAN-RIDE Support at support@can-go.ca to attempt informal resolution in good faith.
-- **Arbitration & Courts:** Any dispute that cannot be resolved informally shall be submitted to binding arbitration in Toronto, Ontario, or the competent courts of the Province of Ontario.
+- **Informal Resolution:** Before initiating formal proceedings, you agree to contact CAN-RIDE Support at [support@can-rides.ca](mailto:support@can-rides.ca) to attempt informal resolution in good faith.
+- **Arbitration & Courts:** Subject to applicable consumer protection statutes, any dispute that cannot be resolved informally shall be submitted to binding arbitration or the competent courts of the applicable Canadian jurisdiction.
 
 ---
 
@@ -86,9 +86,7 @@ This Agreement is governed by and construed in accordance with the laws of the P
 
 CAN-RIDE reserves the right to update this Agreement periodically. Continued use of the platform following notification of modifications constitutes your acceptance of the updated terms.
 
-- **Support & Inquiries:** [support@can-go.ca](mailto:support@can-go.ca)
-- **Legal & Compliance:** [legal@can-go.ca](mailto:legal@can-go.ca)
-- **Partner Inquiries:** [partner@can-go.ca](mailto:partner@can-go.ca)`;
+- **Support, Legal & Partner Inquiries:** [support@can-rides.ca](mailto:support@can-rides.ca)`;
 
 export default function Page() {
   return (
@@ -100,4 +98,3 @@ export default function Page() {
     />
   );
 }
-

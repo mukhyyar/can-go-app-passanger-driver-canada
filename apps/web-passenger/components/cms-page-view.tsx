@@ -19,21 +19,17 @@ export function CmsPageView({
   children?: ReactNode;
 }) {
   const [page, setPage] = useState<CmsPage | null>(null);
-  const [status, setStatus] = useState<'loading' | 'ok' | 'fallback'>('loading');
 
   useEffect(() => {
     let alive = true;
-    setStatus('loading');
     fetchCmsPage(slug)
       .then((p) => {
         if (!alive) return;
         setPage(p);
-        setStatus('ok');
       })
       .catch(() => {
         if (!alive) return;
         setPage(null);
-        setStatus('fallback');
       });
     return () => {
       alive = false;
@@ -45,11 +41,7 @@ export function CmsPageView({
 
   return (
     <InfoPage title={title} kicker={kicker} updatedAt={page?.updatedAt}>
-      {status === 'loading' ? (
-        <p className="muted">Loading…</p>
-      ) : (
-        <Markdown source={body} />
-      )}
+      <Markdown source={body} />
       {children}
     </InfoPage>
   );

@@ -192,7 +192,7 @@ class _RequestsScreenState extends State<RequestsScreen>
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         content: const Text(
-          'You will be able to offer your price after activation. Please, fill in your profile and contact us: partner@can-go.ca',
+          'You will be able to offer your price after activation. Please, fill in your profile and contact us: support@can-rides.ca',
         ),
         actions: [
           TextButton(

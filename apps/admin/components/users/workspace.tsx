@@ -7,7 +7,7 @@ import { api, hasPermission } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useToast } from '../toast';
 import { EmptyState } from '../ui';
-import { ImpersonateButton } from '../impersonate';
+import { ImpersonateModal, type ImpersonateRole } from '../impersonate';
 import { UserKpiStrip } from './kpi-strip';
 import { UserFilterDrawer } from './filter-drawer';
 import { UserPreviewDrawer } from './preview-drawer';
@@ -68,6 +68,13 @@ export function UsersWorkspace() {
   const [suspendTargets, setSuspendTargets] = useState<UserListRow[] | null>(null);
   const [suspendMode, setSuspendMode] = useState(true);
   const [resetTarget, setResetTarget] = useState<UserListRow | null>(null);
+  const [impersonateTarget, setImpersonateTarget] = useState<{
+    id: string;
+    name: string;
+    hasPassenger: boolean;
+    hasDriver: boolean;
+    defaultRole: ImpersonateRole;
+  } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeKpi, setActiveKpi] = useState<KpiKey | null>('total');
@@ -693,6 +700,17 @@ export function UsersWorkspace() {
         />
       )}
 
+      {impersonateTarget && (
+        <ImpersonateModal
+          userId={impersonateTarget.id}
+          name={impersonateTarget.name}
+          hasPassenger={impersonateTarget.hasPassenger}
+          hasDriver={impersonateTarget.hasDriver}
+          defaultRole={impersonateTarget.defaultRole}
+          onClose={() => setImpersonateTarget(null)}
+        />
+      )}
+
       {createOpen && (
         <CreateUserModal
           initialRole={filters.role === 'DRIVER' ? 'DRIVER' : 'PASSENGER'}
@@ -736,9 +754,25 @@ export function UsersWorkspace() {
                 <button type="button" onClick={() => { window.open(`/users/${u.id}`, '_blank'); setMenu(null); }}>Open in New Tab</button>
                 <div className="menu-group">ACCESS</div>
                 {canImpersonate && (
-                  <div onClick={() => setMenu(null)}>
-                    <ImpersonateButton userId={u.id} name={u.displayName} variant="menu" />
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImpersonateTarget({
+                        id: u.id,
+                        name: u.displayName,
+                        hasPassenger: Boolean(
+                          u.hasPassengerProfile || u.passengerProfile?.id || u.role === 'PASSENGER',
+                        ),
+                        hasDriver: Boolean(
+                          u.hasDriverProfile || u.driverProfile?.id || u.role === 'DRIVER',
+                        ),
+                        defaultRole: u.role === 'DRIVER' ? 'DRIVER' : 'PASSENGER',
+                      });
+                      setMenu(null);
+                    }}
+                  >
+                    Login as user
+                  </button>
                 )}
                 <div className="menu-group">COPY</div>
                 <button type="button" onClick={() => { void copyText('User ID', u.id); setMenu(null); }}>Copy User ID</button>

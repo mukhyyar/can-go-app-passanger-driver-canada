@@ -1,4 +1,8 @@
 import type { Tokens } from './types';
+import {
+  ADMIN_RETURN_KEY,
+  IMPERSONATION_TOKEN_KEY,
+} from './impersonation';
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_CANGO_API_BASE ?? 'http://127.0.0.1:4000/api';
@@ -25,6 +29,8 @@ export class ApiError extends Error {
 export function readTokens(): Tokens | null {
   if (typeof window === 'undefined') return null;
   try {
+    const impRaw = sessionStorage.getItem(IMPERSONATION_TOKEN_KEY);
+    if (impRaw) return JSON.parse(impRaw) as Tokens;
     const raw = localStorage.getItem(TOKEN_KEY);
     if (!raw) return null;
     return JSON.parse(raw) as Tokens;
@@ -34,10 +40,22 @@ export function readTokens(): Tokens | null {
 }
 
 export function saveTokens(tokens: Tokens) {
+  if (typeof window === 'undefined') return;
   localStorage.setItem(TOKEN_KEY, JSON.stringify(tokens));
 }
 
+export function saveImpersonationTokens(tokens: Tokens) {
+  if (typeof window === 'undefined') return;
+  sessionStorage.setItem(IMPERSONATION_TOKEN_KEY, JSON.stringify(tokens));
+}
+
 export function clearTokens() {
+  if (typeof window === 'undefined') return;
+  if (sessionStorage.getItem(IMPERSONATION_TOKEN_KEY)) {
+    sessionStorage.removeItem(IMPERSONATION_TOKEN_KEY);
+    sessionStorage.removeItem(ADMIN_RETURN_KEY);
+    return;
+  }
   localStorage.removeItem(TOKEN_KEY);
 }
 

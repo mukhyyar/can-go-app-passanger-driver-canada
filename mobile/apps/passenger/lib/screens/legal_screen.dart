@@ -72,7 +72,7 @@ class _LegalScreenState extends State<LegalScreen> {
           onContactSupport: () {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('Contact support at support@can-go.ca'),
+                content: Text('Contact support at support@can-rides.ca'),
               ),
             );
           },

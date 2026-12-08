@@ -8,7 +8,15 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { api, clearTokens, readTokens, saveTokens, type Tokens } from './api';
+import {
+  api,
+  AUTH_EXPIRED_EVENT,
+  clearTokens,
+  readTokens,
+  saveTokens,
+  TOKEN_KEY,
+  type Tokens,
+} from './api';
 
 export type Me = {
   id: string;
@@ -42,8 +50,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMe(null);
       return;
     }
-    setToken(t.accessToken);
-    const profile = await api<Me>('/auth/me', { token: t.accessToken });
+    const profile = await api<Me>('/auth/me');
+    setToken(readTokens()?.accessToken ?? t.accessToken);
     setMe(profile);
   }, []);
 
@@ -60,6 +68,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     })();
   }, [refreshMe]);
+
+  useEffect(() => {
+    function onExpired() {
+      setToken(null);
+      setMe(null);
+    }
+
+    function onStorage(e: StorageEvent) {
+      if (e.key !== TOKEN_KEY) return;
+      if (!e.newValue) {
+        setToken(null);
+        setMe(null);
+        return;
+      }
+      try {
+        const next = JSON.parse(e.newValue) as Tokens;
+        setToken(next?.accessToken ?? null);
+        if (!next?.accessToken) setMe(null);
+      } catch {
+        setToken(null);
+        setMe(null);
+      }
+    }
+
+    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
 
   const login = useCallback(
     async (email: string, password: string, totpCode?: string) => {

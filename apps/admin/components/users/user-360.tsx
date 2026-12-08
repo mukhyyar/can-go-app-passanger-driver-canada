@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { api, hasPermission } from '../../lib/api';
@@ -379,7 +379,13 @@ export function User360Workspace() {
         </div>
 
         <div className="user360-actions">
-          <ImpersonateButton userId={String(id)} name={name} />
+          <ImpersonateButton
+            userId={String(id)}
+            name={name}
+            hasPassenger={isPassenger}
+            hasDriver={isDriver}
+            defaultRole={role === 'DRIVER' ? 'DRIVER' : 'PASSENGER'}
+          />
           {canImpersonate && (
             <button type="button" className="btn ghost sm" onClick={() => setLoginLinkOpen(true)}>
               Login link
@@ -538,7 +544,13 @@ export function User360Workspace() {
           />
         )}
         {tab === 'devices' && <DevicesTab sessions={sessions} />}
-        {tab === 'sessions' && <SessionsTab sessions={sessions} />}
+        {tab === 'sessions' && (
+          <SessionsTab
+            userId={String(id)}
+            canImpersonate={canImpersonate}
+            sessions={sessions}
+          />
+        )}
         {tab === 'support' && <SupportTab cases={data.cases} />}
         {tab === 'risk' && (
           <RiskTab
@@ -872,41 +884,43 @@ function RidesTab({
           Open rides module
         </Link>
       </div>
-      <table className="users-table">
-        <thead>
-          <tr>
-            <th>Ride</th>
-            <th>Created</th>
-            <th>Scheduled Pickup</th>
-            <th>Route</th>
-            <th>Service</th>
-            <th>Fare</th>
-            <th>Offers</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rides.map((r) => (
-            <tr key={String(r.id)} onClick={() => (window.location.href = `/rides/${r.id}`)}>
-              <td className="mono">{String(r.publicCode || shortId(String(r.id)))}</td>
-              <td>{when(r.createdAt as string)}</td>
-              <td>{when((r.pickupAt as string) || null)}</td>
-              <td>
-                <div>{String(r.fromLabel || '—')}</div>
-                <div className="muted" style={{ fontSize: 11 }}>
-                  → {String(r.toLabel || '—')}
-                </div>
-              </td>
-              <td>{String(r.serviceType || '—')}</td>
-              <td>{money(Number(r.fare || 0), String(r.currency || 'CAD'))}</td>
-              <td>{String(r.offerCount ?? '—')}</td>
-              <td>
-                <Chip tone={statusTone(String(r.status))}>{formatRideStatus(String(r.status))}</Chip>
-              </td>
+      <div className="table-wrap">
+        <table className="users-table">
+          <thead>
+            <tr>
+              <th>Ride</th>
+              <th>Created</th>
+              <th>Scheduled Pickup</th>
+              <th>Route</th>
+              <th>Service</th>
+              <th>Fare</th>
+              <th>Offers</th>
+              <th>Status</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rides.map((r) => (
+              <tr key={String(r.id)} onClick={() => (window.location.href = `/rides/${r.id}`)}>
+                <td className="mono">{String(r.publicCode || shortId(String(r.id)))}</td>
+                <td>{when(r.createdAt as string)}</td>
+                <td>{when((r.pickupAt as string) || null)}</td>
+                <td>
+                  <div>{String(r.fromLabel || '—')}</div>
+                  <div className="muted" style={{ fontSize: 11 }}>
+                    → {String(r.toLabel || '—')}
+                  </div>
+                </td>
+                <td>{String(r.serviceType || '—')}</td>
+                <td>{money(Number(r.fare || 0), String(r.currency || 'CAD'))}</td>
+                <td>{String(r.offerCount ?? '—')}</td>
+                <td>
+                  <Chip tone={statusTone(String(r.status))}>{formatRideStatus(String(r.status))}</Chip>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -950,39 +964,41 @@ function PaymentsTab({
   return (
     <div className="panel">
       <h3>Payments</h3>
-      <table className="users-table">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Amount</th>
-            <th>Status</th>
-            <th>Ride</th>
-          </tr>
-        </thead>
-        <tbody>
-          {payments.slice(0, 40).map((p) => (
-            <tr
-              key={String(p.id)}
-              onClick={() => {
-                if (p.id) router.push(`/payments/${String(p.id)}`);
-              }}
-            >
-              <td className="mono">
-                <Link href={`/payments/${String(p.id)}`} onClick={(e) => e.stopPropagation()}>
-                  {shortId(String(p.id))}
-                </Link>
-              </td>
-              <td>{money(Number(p.amount), String(p.currency || 'CAD'))}</td>
-              <td>
-                <Chip tone={String(p.status).toLowerCase().includes('fail') ? 'bad' : 'ok'}>
-                  {String(p.status)}
-                </Chip>
-              </td>
-              <td className="mono">{p.rideId ? shortId(String(p.rideId)) : '—'}</td>
+      <div className="table-wrap">
+        <table className="users-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Amount</th>
+              <th>Status</th>
+              <th>Ride</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {payments.slice(0, 40).map((p) => (
+              <tr
+                key={String(p.id)}
+                onClick={() => {
+                  if (p.id) router.push(`/payments/${String(p.id)}`);
+                }}
+              >
+                <td className="mono">
+                  <Link href={`/payments/${String(p.id)}`} onClick={(e) => e.stopPropagation()}>
+                    {shortId(String(p.id))}
+                  </Link>
+                </td>
+                <td>{money(Number(p.amount), String(p.currency || 'CAD'))}</td>
+                <td>
+                  <Chip tone={String(p.status).toLowerCase().includes('fail') ? 'bad' : 'ok'}>
+                    {String(p.status)}
+                  </Chip>
+                </td>
+                <td className="mono">{p.rideId ? shortId(String(p.rideId)) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {refunds.length > 0 && (
         <>
           <h3 style={{ marginTop: 16 }}>Refunds</h3>
@@ -1407,24 +1423,26 @@ function VehiclesTab({ vehicles }: { vehicles: Array<Record<string, unknown>> })
   }
   return (
     <div className="panel">
-      <table className="users-table">
-        <thead>
-          <tr>
-            <th>Plate</th>
-            <th>Name</th>
-            <th>Class</th>
-          </tr>
-        </thead>
-        <tbody>
-          {vehicles.map((v) => (
-            <tr key={String(v.id)}>
-              <td>{String(v.plate || '—')}</td>
-              <td>{String(v.name || '—')}</td>
-              <td>{String(v.vehicleClass || '—')}</td>
+      <div className="table-wrap">
+        <table className="users-table">
+          <thead>
+            <tr>
+              <th>Plate</th>
+              <th>Name</th>
+              <th>Class</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {vehicles.map((v) => (
+              <tr key={String(v.id)}>
+                <td>{String(v.plate || '—')}</td>
+                <td>{String(v.name || '—')}</td>
+                <td>{String(v.vehicleClass || '—')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -1514,67 +1532,194 @@ function DevicesTab({ sessions }: { sessions: Array<Record<string, unknown>> }) 
   }
   return (
     <div className="panel">
-      <table className="users-table">
-        <thead>
-          <tr>
-            <th>Device</th>
-            <th>IP</th>
-            <th>Last seen</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {devices.map((d, i) => (
-            <tr key={String(d.id || i)}>
-              <td style={{ maxWidth: 280 }}>
-                <div className="mono" style={{ fontSize: 11 }}>{String(d.deviceId || '—')}</div>
-                <div className="muted" style={{ fontSize: 11 }}>{String(d.userAgent || '').slice(0, 80)}</div>
-              </td>
-              <td>{String(d.ip || '—')}</td>
-              <td>{when(d.lastSeenAt as string)}</td>
-              <td>{d.revokedAt ? <Chip tone="bad">Revoked</Chip> : <Chip tone="ok">Active</Chip>}</td>
+      <div className="table-wrap">
+        <table className="users-table">
+          <thead>
+            <tr>
+              <th>Device</th>
+              <th>IP</th>
+              <th>Last seen</th>
+              <th>Status</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {devices.map((d, i) => (
+              <tr key={String(d.id || i)}>
+                <td style={{ maxWidth: 280 }}>
+                  <div className="mono" style={{ fontSize: 11 }}>{String(d.deviceId || '—')}</div>
+                  <div className="muted" style={{ fontSize: 11 }}>{String(d.userAgent || '').slice(0, 80)}</div>
+                </td>
+                <td>{String(d.ip || '—')}</td>
+                <td>{when(d.lastSeenAt as string)}</td>
+                <td>{d.revokedAt ? <Chip tone="bad">Revoked</Chip> : <Chip tone="ok">Active</Chip>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
 
-function SessionsTab({ sessions }: { sessions: Array<Record<string, unknown>> }) {
-  if (!sessions.length) {
-    return (
-      <div className="panel">
-        <EmptyState title="No active sessions" description="Login sessions will appear here." />
-      </div>
-    );
+type ImpersonationRow = {
+  id: string;
+  adminEmail: string | null;
+  reason: string;
+  readOnly: boolean;
+  createdAt: string;
+  consumedAt: string | null;
+  expiresAt: string;
+  status: 'ACTIVE' | 'PENDING' | 'EXPIRED' | 'REVOKED';
+};
+
+function SessionsTab({
+  userId,
+  canImpersonate,
+  sessions,
+}: {
+  userId: string;
+  canImpersonate: boolean;
+  sessions: Array<Record<string, unknown>>;
+}) {
+  const toast = useToast();
+  const [impRows, setImpRows] = useState<ImpersonationRow[]>([]);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+
+  const loadImpersonations = useCallback(async () => {
+    if (!canImpersonate) return;
+    try {
+      setImpRows(await api<ImpersonationRow[]>(`/admin/users/${userId}/impersonations`));
+    } catch {
+      /* non-fatal */
+    }
+  }, [canImpersonate, userId]);
+
+  useEffect(() => {
+    void loadImpersonations();
+  }, [loadImpersonations]);
+
+  async function revokeImp(sessionId: string) {
+    setRevokingId(sessionId);
+    try {
+      await api(`/admin/impersonations/${sessionId}/revoke`, { method: 'POST' });
+      toast.push('Impersonation session revoked');
+      await loadImpersonations();
+    } catch (e) {
+      toast.push(e instanceof Error ? e.message : String(e), 'bad');
+    } finally {
+      setRevokingId(null);
+    }
   }
+
   return (
-    <div className="panel">
-      <table className="users-table">
-        <thead>
-          <tr>
-            <th>Started</th>
-            <th>Last active</th>
-            <th>IP</th>
-            <th>Agent</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {sessions.map((s, i) => (
-            <tr key={String(s.id || i)}>
-              <td>{when(s.createdAt as string)}</td>
-              <td>{when(s.lastSeenAt as string)}</td>
-              <td>{String(s.ip || '—')}</td>
-              <td className="muted" style={{ fontSize: 11, maxWidth: 240 }}>
-                {String(s.userAgent || '—').slice(0, 90)}
-              </td>
-              <td>{s.revokedAt ? <Chip tone="bad">Revoked</Chip> : <Chip tone="ok">Active</Chip>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {canImpersonate && (
+        <div className="panel">
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+            <h3 style={{ margin: 0 }}>Admin Impersonation Sessions</h3>
+            <button type="button" className="btn ghost sm" onClick={() => void loadImpersonations()}>
+              Refresh
+            </button>
+          </div>
+          {impRows.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>No admin impersonation history for this user.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="users-table">
+                <thead>
+                  <tr>
+                    <th>Created</th>
+                    <th>Admin</th>
+                    <th>Mode</th>
+                    <th>Reason</th>
+                    <th>Expires</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {impRows.map((r) => (
+                    <tr key={r.id}>
+                      <td>{when(r.createdAt)}</td>
+                      <td>{r.adminEmail || '—'}</td>
+                      <td>
+                        <Chip tone={r.readOnly ? 'ok' : 'warn'}>
+                          {r.readOnly ? 'Read-only' : 'Full takeover'}
+                        </Chip>
+                      </td>
+                      <td style={{ maxWidth: 260, whiteSpace: 'normal' }}>{r.reason}</td>
+                      <td>{when(r.expiresAt)}</td>
+                      <td>
+                        <Chip
+                          tone={
+                            r.status === 'ACTIVE'
+                              ? 'ok'
+                              : r.status === 'REVOKED'
+                                ? 'bad'
+                                : 'warn'
+                          }
+                        >
+                          {r.status}
+                        </Chip>
+                      </td>
+                      <td>
+                        {(r.status === 'ACTIVE' || r.status === 'PENDING') ? (
+                          <button
+                            type="button"
+                            className="btn danger sm"
+                            disabled={revokingId === r.id}
+                            onClick={() => void revokeImp(r.id)}
+                          >
+                            {revokingId === r.id ? 'Revoking…' : 'Revoke'}
+                          </button>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!sessions.length ? (
+        <div className="panel">
+          <EmptyState title="No active sessions" description="Login sessions will appear here." />
+        </div>
+      ) : (
+        <div className="panel">
+          <h3>User Login Sessions</h3>
+          <div className="table-wrap">
+            <table className="users-table">
+              <thead>
+                <tr>
+                  <th>Started</th>
+                  <th>Last active</th>
+                  <th>IP</th>
+                  <th>Agent</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sessions.map((s, i) => (
+                  <tr key={String(s.id || i)}>
+                    <td>{when(s.createdAt as string)}</td>
+                    <td>{when(s.lastSeenAt as string)}</td>
+                    <td>{String(s.ip || '—')}</td>
+                    <td className="muted" style={{ fontSize: 11, maxWidth: 240 }}>
+                      {String(s.userAgent || '—').slice(0, 90)}
+                    </td>
+                    <td>{s.revokedAt ? <Chip tone="bad">Revoked</Chip> : <Chip tone="ok">Active</Chip>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1589,28 +1734,30 @@ function SupportTab({ cases }: { cases: Array<Record<string, unknown>> }) {
   }
   return (
     <div className="panel">
-      <table className="users-table">
-        <thead>
-          <tr>
-            <th>Case</th>
-            <th>Status</th>
-            <th>Type</th>
-            <th>Created</th>
-          </tr>
-        </thead>
-        <tbody>
-          {cases.map((c) => (
-            <tr key={String(c.id)}>
-              <td>{String(c.title || c.id)}</td>
-              <td>
-                <Chip>{String(c.status)}</Chip>
-              </td>
-              <td>{String(c.type || '—')}</td>
-              <td>{when(c.createdAt as string)}</td>
+      <div className="table-wrap">
+        <table className="users-table">
+          <thead>
+            <tr>
+              <th>Case</th>
+              <th>Status</th>
+              <th>Type</th>
+              <th>Created</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {cases.map((c) => (
+              <tr key={String(c.id)}>
+                <td>{String(c.title || c.id)}</td>
+                <td>
+                  <Chip>{String(c.status)}</Chip>
+                </td>
+                <td>{String(c.type || '—')}</td>
+                <td>{when(c.createdAt as string)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

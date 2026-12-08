@@ -9,6 +9,7 @@ function escapeHtml(s: string) {
 function inline(raw: string) {
   let s = escapeHtml(raw);
   s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
   s = s.replace(
     /\[([^\]]+)\]\((https?:\/\/[^)\s]+|mailto:[^)\s]+)\)/g,
     '<a href="$2" rel="noopener noreferrer">$1</a>',
@@ -38,7 +39,8 @@ export function renderMarkdown(src: string) {
       continue;
     }
     flushList();
-    if (/^### /.test(t)) out.push(`<h3>${inline(t.slice(4))}</h3>`);
+    if (/^#### /.test(t)) out.push(`<h4>${inline(t.slice(5))}</h4>`);
+    else if (/^### /.test(t)) out.push(`<h3>${inline(t.slice(4))}</h3>`);
     else if (/^## /.test(t)) out.push(`<h2>${inline(t.slice(3))}</h2>`);
     else if (/^# /.test(t)) out.push(`<h2>${inline(t.slice(2))}</h2>`);
     else if (/^---+$/.test(t)) out.push('<hr />');

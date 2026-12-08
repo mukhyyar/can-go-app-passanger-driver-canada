@@ -148,6 +148,10 @@ export class ConsumeImpersonationDto {
   @IsString()
   @MinLength(16)
   token!: string;
+
+  @IsOptional()
+  @IsIn(['PASSENGER', 'DRIVER'])
+  asRole?: 'PASSENGER' | 'DRIVER';
 }
 
 export class OAuthGoogleDto {

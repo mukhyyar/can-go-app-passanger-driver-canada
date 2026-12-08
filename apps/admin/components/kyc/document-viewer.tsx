@@ -14,6 +14,7 @@ import {
   type VerificationCheck,
 } from '../../lib/kyc';
 import { useKycDocumentContent } from '../../hooks/use-kyc-document-content';
+import { KycActionMenu } from './action-menu';
 import { InlineEditField } from './dialogs';
 import { KycStatusBadge } from './status';
 
@@ -72,7 +73,6 @@ export function DocumentViewer({
 }) {
   const [zoom, setZoom] = useState(1);
   const [rot, setRot] = useState(0);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(true);
   const stageRef = useRef<HTMLDivElement>(null);
   const content = useKycDocumentContent(driverId, doc?.id);
@@ -200,69 +200,66 @@ export function DocumentViewer({
             onDownload={handleDownload}
             hasPreview={Boolean(previewUrl) || content.status === 'success'}
           />
-          <div className="kyc-menu-wrap">
-            <button className="btn ghost sm" type="button" onClick={() => setMenuOpen((o) => !o)} aria-label="Document actions">
-              More
-            </button>
-            {menuOpen && (
-              <div className="kyc-pop right" onMouseLeave={() => setMenuOpen(false)}>
+          <KycActionMenu label="More" ariaLabel="Document actions">
+            {(close) => (
+              <>
                 {canHistory && (
-                  <button type="button" className="menu-item" onClick={() => { setShowHistory(true); setMenuOpen(false); }}>
+                  <button type="button" className="menu-item" onClick={() => { setShowHistory(true); close(); }}>
                     View history
                   </button>
                 )}
-                <button type="button" className="menu-item" onClick={() => { handleDownload(); setMenuOpen(false); }}>
+                <button type="button" className="menu-item" onClick={() => { handleDownload(); close(); }}>
                   Download
                 </button>
-                <button type="button" className="menu-item" onClick={() => { onAction.onCopyId(); setMenuOpen(false); }}>
+                <button type="button" className="menu-item" onClick={() => { onAction.onCopyId(); close(); }}>
                   Copy ID
                 </button>
                 {decideEnabled && (
                   <>
-                    <button type="button" className="menu-item" onClick={() => { onAction.onApprove(); setMenuOpen(false); }}>
+                    <button type="button" className="menu-item" onClick={() => { onAction.onApprove(); close(); }}>
                       Approve
                     </button>
-                    <button type="button" className="menu-item" onClick={() => { onAction.onReject(); setMenuOpen(false); }}>
+                    <button type="button" className="menu-item" onClick={() => { onAction.onReject(); close(); }}>
                       Reject
                     </button>
-                    <button type="button" className="menu-item" onClick={() => { onAction.onResubmit(); setMenuOpen(false); }}>
+                    <button type="button" className="menu-item" onClick={() => { onAction.onResubmit(); close(); }}>
                       Request replacement
                     </button>
                   </>
                 )}
                 {canUpload && doc.isCurrent && (
-                  <button type="button" className="menu-item" onClick={() => { onAction.onUploadVersion(); setMenuOpen(false); }}>
+                  <button type="button" className="menu-item" onClick={() => { onAction.onUploadVersion(); close(); }}>
                     Upload new version
                   </button>
                 )}
                 {canEditMeta && doc.isCurrent && (
-                  <button type="button" className="menu-item" onClick={() => { onAction.onEditMetadata(); setMenuOpen(false); }}>
+                  <button type="button" className="menu-item" onClick={() => { onAction.onEditMetadata(); close(); }}>
                     Edit metadata
                   </button>
                 )}
                 {canArchive && doc.isCurrent && doc.lifecycleStatus !== 'ARCHIVED' && (
-                  <button type="button" className="menu-item" onClick={() => { onAction.onArchive(); setMenuOpen(false); }}>
+                  <button type="button" className="menu-item" onClick={() => { onAction.onArchive(); close(); }}>
                     Archive
                   </button>
                 )}
                 {canRestore && (doc.lifecycleStatus === 'ARCHIVED' || doc.lifecycleStatus === 'SOFT_DELETED' || doc.isHistorical) && (
-                  <button type="button" className="menu-item" onClick={() => { onAction.onRestore(); setMenuOpen(false); }}>
+                  <button type="button" className="menu-item" onClick={() => { onAction.onRestore(); close(); }}>
                     Restore
                   </button>
                 )}
                 {canDelete && doc.lifecycleStatus !== 'SOFT_DELETED' && (
-                  <button type="button" className="menu-item" onClick={() => { onAction.onSoftDelete(); setMenuOpen(false); }}>
+                  <button type="button" className="menu-item" onClick={() => { onAction.onSoftDelete(); close(); }}>
                     Soft delete
                   </button>
                 )}
                 {canOverride && (
-                  <button type="button" className="menu-item" onClick={() => { onAction.onOverride(); setMenuOpen(false); }}>
+                  <button type="button" className="menu-item" onClick={() => { onAction.onOverride(); close(); }}>
                     Override
                   </button>
                 )}
-              </div>
+              </>
             )}
-          </div>
+          </KycActionMenu>
         </div>
       </header>
 

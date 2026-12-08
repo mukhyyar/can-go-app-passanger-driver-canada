@@ -601,7 +601,7 @@ class AppState extends ChangeNotifier {
     }
     if (enabled && !isActivated) {
       throw Exception(
-        'Cannot go online: complete activation to offer prices. Please contact partner@can-go.ca',
+        'Cannot go online: complete activation to offer prices. Please contact support@can-rides.ca',
       );
     }
     if (enabled && !hasApprovedVehicle) {

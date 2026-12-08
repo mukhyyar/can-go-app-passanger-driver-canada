@@ -11,7 +11,18 @@ export type Place = {
   highlights?: Array<[number, number]>;
 };
 
-export type Tokens = { accessToken: string; refreshToken: string | null };
+export type Tokens = {
+  accessToken: string;
+  refreshToken: string | null;
+  adminUrl?: string;
+  impersonation?: {
+    enabled?: boolean;
+    by?: string;
+    sessionId?: string;
+    readOnly?: boolean;
+    expiresAt?: string;
+  };
+};
 
 export type AuthUser = {
   id: string;
@@ -26,6 +37,7 @@ export type AuthUser = {
     by?: string;
     sessionId?: string;
     readOnly: boolean;
+    expiresAt?: string;
   };
 };
 

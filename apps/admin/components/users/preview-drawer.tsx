@@ -42,7 +42,18 @@ export function UserPreviewDrawer({
             Open full profile
           </Link>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <ImpersonateButton userId={user.id} name={user.displayName} variant="ghost" />
+            <ImpersonateButton
+              userId={user.id}
+              name={user.displayName}
+              hasPassenger={Boolean(
+                user.hasPassengerProfile || user.passengerProfile?.id || user.role === 'PASSENGER',
+              )}
+              hasDriver={Boolean(
+                user.hasDriverProfile || user.driverProfile?.id || user.role === 'DRIVER',
+              )}
+              defaultRole={user.role === 'DRIVER' ? 'DRIVER' : 'PASSENGER'}
+              variant="ghost"
+            />
             {canResetPassword && onResetPassword && (
               <button type="button" className="btn ghost sm" onClick={() => onResetPassword(user)}>
                 Reset password

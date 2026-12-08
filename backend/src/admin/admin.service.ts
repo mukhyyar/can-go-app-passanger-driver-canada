@@ -2154,12 +2154,24 @@ export class AdminOpsService {
   async issueImpersonation(
     adminId: string,
     targetUserId: string,
-    dto: { reason: string; readOnly?: boolean },
-    meta?: { ip?: string; userAgent?: string },
+    dto: {
+      reason: string;
+      readOnly?: boolean;
+      asRole?: 'PASSENGER' | 'DRIVER';
+      ttlMinutes?: number;
+    },
+    meta?: { ip?: string; userAgent?: string; adminRole?: string },
   ) {
     if (!dto.reason || dto.reason.trim().length < 8) {
       throw new BadRequestException('Reason required (min 8 characters)');
     }
+    const readOnly = dto.readOnly !== false;
+    if (!readOnly && meta?.adminRole !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException(
+        'Write-mode impersonation is restricted to Super Admins',
+      );
+    }
+
     const target = await this.prisma.user.findUnique({
       where: { id: targetUserId },
       include: { passengerProfile: true, driverProfile: true },
@@ -2175,12 +2187,26 @@ export class AdminOpsService {
       throw new ForbiddenException('Target is suspended');
     }
 
+    let effectiveRole: UserRole = target.role;
+    if (dto.asRole === 'DRIVER') {
+      if (target.role !== UserRole.DRIVER && !target.driverProfile) {
+        throw new BadRequestException('User does not have a driver profile');
+      }
+      effectiveRole = UserRole.DRIVER;
+    } else if (dto.asRole === 'PASSENGER') {
+      if (target.role !== UserRole.PASSENGER && !target.passengerProfile) {
+        throw new BadRequestException('User does not have a passenger profile');
+      }
+      effectiveRole = UserRole.PASSENGER;
+    }
+
     const raw = randomBytes(32).toString('base64url');
     const tokenHash = createHash('sha256').update(raw).digest('hex');
-    const minutes =
-      this.config.get<number>('admin.impersonationTtlMinutes') ?? 12;
+    const defaultMinutes =
+      this.config.get<number>('admin.impersonationTtlMinutes') ?? 15;
+    const requestedMinutes = dto.ttlMinutes ?? defaultMinutes;
+    const minutes = Math.min(60, Math.max(5, Number(requestedMinutes) || 15));
     const expiresAt = new Date(Date.now() + minutes * 60_000);
-    const readOnly = dto.readOnly !== false;
 
     const session = await this.prisma.impersonationSession.create({
       data: {
@@ -2195,20 +2221,27 @@ export class AdminOpsService {
       },
     });
 
-    const passengerBase =
+    const passengerBase = (
       this.config.get<string>('admin.passengerWebBase') ??
-      'http://127.0.0.1:3002';
-    const adminBase =
-      this.config.get<string>('admin.adminWebBase') ?? 'http://127.0.0.1:3001';
+      'http://127.0.0.1:3002'
+    ).replace(/\/+$/, '');
+    const adminBase = (
+      this.config.get<string>('admin.adminWebBase') ?? 'http://127.0.0.1:3001'
+    ).replace(/\/+$/, '');
     const loginUrl =
-      target.role === UserRole.DRIVER
-        ? `${adminBase}/preview/driver?t=${raw}`
-        : `${passengerBase}/impersonate?t=${raw}`;
+      effectiveRole === UserRole.DRIVER
+        ? `${adminBase}/preview/driver?t=${raw}&as=driver`
+        : `${passengerBase}/impersonate?t=${raw}&as=passenger`;
 
     await this.audit(adminId, 'USER_IMPERSONATE_ISSUE', 'User', targetUserId, {
       ip: meta?.ip,
       reason: dto.reason.trim(),
-      meta: { readOnly, sessionId: session.id, targetRole: target.role },
+      meta: {
+        readOnly,
+        sessionId: session.id,
+        targetRole: target.role,
+        effectiveRole,
+      },
     });
 
     const displayName =
@@ -2226,9 +2259,73 @@ export class AdminOpsService {
       target: {
         id: target.id,
         role: target.role,
+        effectiveRole,
         displayName,
       },
     };
+  }
+
+  async listImpersonations(targetUserId: string) {
+    const rows = await this.prisma.impersonationSession.findMany({
+      where: { targetUserId },
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+      include: {
+        admin: { select: { id: true, email: true } },
+      },
+    });
+    const now = Date.now();
+    return rows.map((r) => {
+      const expired = r.expiresAt.getTime() < now;
+      const status = r.revokedAt
+        ? 'REVOKED'
+        : expired
+          ? 'EXPIRED'
+          : r.consumedAt
+            ? 'ACTIVE'
+            : 'PENDING';
+      return {
+        id: r.id,
+        adminId: r.adminId,
+        adminEmail: r.admin?.email ?? null,
+        reason: r.reason,
+        readOnly: r.readOnly,
+        createdAt: r.createdAt.toISOString(),
+        consumedAt: r.consumedAt?.toISOString() ?? null,
+        expiresAt: r.expiresAt.toISOString(),
+        revokedAt: r.revokedAt?.toISOString() ?? null,
+        status,
+      };
+    });
+  }
+
+  async revokeImpersonation(adminId: string, sessionId: string, ip?: string) {
+    const existing = await this.prisma.impersonationSession.findUnique({
+      where: { id: sessionId },
+    });
+    if (!existing) throw new NotFoundException('Impersonation session not found');
+    const now = new Date();
+    if (!existing.revokedAt) {
+      await this.prisma.impersonationSession.update({
+        where: { id: sessionId },
+        data: { revokedAt: now },
+      });
+    }
+    await this.prisma.userSession.updateMany({
+      where: { deviceId: `imp:${sessionId}`, revokedAt: null },
+      data: { revokedAt: now },
+    });
+    await this.audit(
+      adminId,
+      'USER_IMPERSONATE_REVOKE',
+      'User',
+      existing.targetUserId,
+      {
+        ip,
+        meta: { sessionId },
+      },
+    );
+    return { id: sessionId, status: 'REVOKED' };
   }
 
   async listUserNotes(userId: string) {
@@ -2392,15 +2489,17 @@ export class AdminOpsService {
       },
     });
 
-    const passengerBase =
+    const passengerBase = (
       this.config.get<string>('admin.passengerWebBase') ??
-      'http://127.0.0.1:3002';
-    const adminBase =
-      this.config.get<string>('admin.adminWebBase') ?? 'http://127.0.0.1:3001';
+      'http://127.0.0.1:3002'
+    ).replace(/\/+$/, '');
+    const adminBase = (
+      this.config.get<string>('admin.adminWebBase') ?? 'http://127.0.0.1:3001'
+    ).replace(/\/+$/, '');
     const loginUrl =
       target.role === UserRole.DRIVER
-        ? `${adminBase}/preview/driver?t=${raw}`
-        : `${passengerBase}/impersonate?t=${raw}`;
+        ? `${adminBase}/preview/driver?t=${raw}&as=driver`
+        : `${passengerBase}/impersonate?t=${raw}&as=passenger`;
 
     await this.audit(adminId, 'LOGIN_LINK_CREATED', 'User', targetUserId, {
       ip: meta?.ip,

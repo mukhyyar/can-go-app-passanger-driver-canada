@@ -95,8 +95,18 @@ export default () => ({
   },
   admin: {
     totpEnforce: process.env.ADMIN_TOTP_ENFORCE === 'true',
-    passengerWebBase: process.env.PASSENGER_WEB_BASE ?? 'http://127.0.0.1:3002',
-    adminWebBase: process.env.ADMIN_WEB_BASE ?? 'http://127.0.0.1:3001',
+    passengerWebBase: (
+      process.env.PASSENGER_WEB_BASE ||
+      ((process.env.NODE_ENV ?? 'local') === 'production'
+        ? 'https://www.can-rides.ca'
+        : 'http://127.0.0.1:3002')
+    ).replace(/\/+$/, ''),
+    adminWebBase: (
+      process.env.ADMIN_WEB_BASE ||
+      ((process.env.NODE_ENV ?? 'local') === 'production'
+        ? 'https://admin.can-rides.ca'
+        : 'http://127.0.0.1:3001')
+    ).replace(/\/+$/, ''),
     impersonationTtlMinutes: parseInt(
       process.env.IMPERSONATION_TTL_MINUTES ?? '12',
       10,

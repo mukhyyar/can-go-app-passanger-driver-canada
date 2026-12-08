@@ -6,6 +6,7 @@ import { api, hasPermission } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useToast } from '../toast';
 import { KycStats } from './stats';
+import { KycActionMenu } from './action-menu';
 import { AccountBadge, Avatar, DocGlyph, KycProgress, KycStatusBadge } from './status';
 import {
   DEFAULT_FILTERS,
@@ -47,7 +48,6 @@ export function KycQueue() {
   const [err, setErr] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
   const [views, setViews] = useState<SavedView[]>([]);
   const [busy, setBusy] = useState(false);
@@ -205,21 +205,31 @@ export function KycQueue() {
               </div>
             )}
           </div>
-          <div className="kyc-menu-wrap">
-            <button className="btn ghost sm" type="button" onClick={() => setMoreOpen((v) => !v)}>
-              More actions
-            </button>
-            {moreOpen && (
-              <div className="kyc-pop" role="menu">
-                <button type="button" disabled={!selected.size || !canReview} onClick={() => void assign([...selected])}>
+          <KycActionMenu label="More actions" ariaLabel="More bulk actions">
+            {(close) => (
+              <>
+                <button
+                  type="button"
+                  disabled={!selected.size || !canReview}
+                  onClick={() => {
+                    void assign([...selected]);
+                    close();
+                  }}
+                >
                   Assign selected to me
                 </button>
-                <button type="button" onClick={exportCsv}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportCsv();
+                    close();
+                  }}
+                >
                   Export CSV
                 </button>
-              </div>
+              </>
             )}
-          </div>
+          </KycActionMenu>
         </div>
       </div>
 

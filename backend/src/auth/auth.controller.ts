@@ -240,6 +240,7 @@ export class AuthController {
     return this.auth.consumeImpersonation(dto.token, {
       ip: req.ip,
       userAgent: req.headers['user-agent'],
+      asRole: dto.asRole,
     });
   }
 

@@ -96,8 +96,8 @@ export function SiteFooter() {
           <div className="footer-col footer-contact">
             <h3>Contact</h3>
             <p>Trip help, payments, and account access.</p>
-            <a className="footer-email" href="mailto:support@can-go.ca">
-              support@can-go.ca
+            <a className="footer-email" href="mailto:support@can-rides.ca">
+              support@can-rides.ca
             </a>
             <Link href="/support" className="footer-contact-link">
               Visit support center

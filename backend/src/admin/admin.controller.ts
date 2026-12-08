@@ -275,7 +275,24 @@ export class AdminOpsController {
     return this.ops.issueImpersonation(user.id, id, dto, {
       ip: req.ip,
       userAgent: req.headers['user-agent'],
+      adminRole: user.role,
     });
+  }
+
+  @Get('users/:id/impersonations')
+  @RequirePermission('users.impersonate')
+  listImpersonations(@Param('id') id: string) {
+    return this.ops.listImpersonations(id);
+  }
+
+  @Post('impersonations/:sessionId/revoke')
+  @RequirePermission('users.impersonate')
+  revokeImpersonation(
+    @CurrentUser() user: AuthUser,
+    @Param('sessionId') sessionId: string,
+    @Req() req: { ip?: string },
+  ) {
+    return this.ops.revokeImpersonation(user.id, sessionId, req.ip);
   }
 
   @Get('users/:id/notes')

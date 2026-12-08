@@ -47,7 +47,7 @@ post_install do |installer|
   package_swift = File.join(__dir__, 'Flutter', 'ephemeral', 'Packages', 'FlutterGeneratedPluginSwiftPackage', 'Package.swift')
   if File.exist?(package_swift)
     content = File.read(package_swift)
-    updated = content.gsub('.iOS("13.0")', '.iOS("15.0")')
+    updated = content.gsub(/\.iOS\("1[0-4]\.\d+"\)/, '.iOS("15.0")')
     File.write(package_swift, updated) if content != updated
   end
 end

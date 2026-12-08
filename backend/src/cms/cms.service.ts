@@ -9,7 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CMS_KINDS, CMS_SEEDS, type CmsKind } from './cms.defaults';
 
 const PLACEHOLDER_RE =
-  /phase 2 placeholder|placeholder\)|support@can-go\.local/i;
+  /phase 2 placeholder|placeholder\)|support@can-go\.local|editable by Content Managers in Admin|@can-go\.ca\b/i;
 
 @Injectable()
 export class CmsService implements OnModuleInit {

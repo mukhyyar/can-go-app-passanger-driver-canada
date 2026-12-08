@@ -20,8 +20,7 @@ export const CMS_SEEDS: CmsSeed[] = [
 
 ## Contact
 
-- **Passenger support:** [support@can-go.ca](mailto:support@can-go.ca)
-- **Driver & partner desk:** [partner@can-go.ca](mailto:partner@can-go.ca)
+- **Passenger, driver & partner support:** [support@can-rides.ca](mailto:support@can-rides.ca)
 - **Hours:** 24/7 for trips in progress. Billing and account mail is answered within one business day.
 
 ## Fastest way to get help
@@ -37,7 +36,7 @@ We never ask for your password. CAN-RIDE staff will never ask you to pay a drive
     kind: 'page',
     title: 'Frequently asked questions',
     sortOrder: 20,
-    bodyMd: `Answers about how CAN-RIDE works: tender-based pricing, when you pay, cancellations, flights, child seats, and price match. Open a question below. If you still need a person, write to [support@can-go.ca](mailto:support@can-go.ca).`,
+    bodyMd: `Answers about how CAN-RIDE works: tender-based pricing, when you pay, cancellations, flights, child seats, and price match. Open a question below. If you still need a person, write to [support@can-rides.ca](mailto:support@can-rides.ca).`,
   },
   {
     slug: 'agents',
@@ -51,7 +50,7 @@ We never ask for your password. CAN-RIDE staff will never ask you to pay a drive
 - Book on behalf of guests with pickup, flight number, and meet-and-greet signage.
 - See the actual vehicle in each bid before you confirm.
 - One receipt per trip for client invoicing.
-- Dedicated partner email: [partner@can-go.ca](mailto:partner@can-go.ca).
+- Dedicated partner desk: [support@can-rides.ca](mailto:support@can-rides.ca).
 
 ## How to start
 
@@ -73,7 +72,7 @@ Include your IATA/CLIA number (if any), cities you book, and monthly transfer vo
 - Ride code if it is about a trip (**CG-RIDE-…**)
 - Screenshots or the city and vehicle class
 
-Email **[support@can-go.ca](mailto:support@can-go.ca)** with the subject **Feedback**. We read every note. We cannot always reply individually, but we do ship the changes that keep coming up.
+Email [support@can-rides.ca](mailto:support@can-rides.ca) with the subject **Feedback**. We read every note. We cannot always reply individually, but we do ship the changes that keep coming up.
 
 For a complaint about a completed trip, use Support and include the ride code so ops can open the case.`,
   },
@@ -123,7 +122,7 @@ Coverage grows with approved drivers. If your city is not listed yet, still send
 - Vehicle photos that match what the passenger will see
 - Documents that ops can approve (licence, registration, insurance, background check)
 
-Download the CAN-RIDE Driver app to go online. Questions: [partner@can-go.ca](mailto:partner@can-go.ca).`,
+Download the CAN-RIDE Driver app to go online. Questions: [support@can-rides.ca](mailto:support@can-rides.ca).`,
   },
   {
     slug: 'business',
@@ -144,16 +143,16 @@ Download the CAN-RIDE Driver app to go online. Questions: [partner@can-go.ca](ma
 - Vehicle class and hospitality score on the offer you accepted
 - Support that can pull the ride audit if something goes wrong
 
-Write to [partner@can-go.ca](mailto:partner@can-go.ca) with company name, cities, and expected monthly volume. We will set up a business contact — corporate accounts and invoicing follow.`,
+Write to [support@can-rides.ca](mailto:support@can-rides.ca) with company name, cities, and expected monthly volume. We will set up a business contact — corporate accounts and invoicing follow.`,
   },
   {
     slug: 'terms',
     kind: 'legal',
     title: 'Service Agreement',
     sortOrder: 10,
-    bodyMd: `*Last updated: March 2026*
+    bodyMd: `*Last updated: December 2026*
 
-Welcome to **CAN-RIDE**. This Service Agreement ("Agreement") governs your access to and use of the CAN-RIDE marketplace website, applications, content, and transfer booking services across Canada.
+Welcome to **CAN-RIDE**. This Service Agreement ("Agreement") governs your access to and use of the CAN-RIDE marketplace website, mobile applications, content, and transfer booking services across Canada.
 
 By accessing or using CAN-RIDE as a passenger, carrier, or driver, you agree to be bound by these terms.
 
@@ -171,24 +170,24 @@ CAN-RIDE operates an online marketplace technology platform connecting passenger
 
 ### 2. User Accounts & Eligibility
 
-- **Age & Eligibility:** You must be at least 18 years of age (or the age of majority in your province) to create an account and book rides.
-- **Accuracy of Information:** You agree to maintain accurate, truthful, and up-to-date account information, including your legal name, verified mobile phone number, and payment details.
-- **Security:** You are responsible for safeguarding your login credentials and one-time verification codes. You must immediately notify CAN-RIDE of any unauthorized account activity.
+- **Age & Eligibility:** You must be at least 18 years of age (or the age of majority in your Canadian province or territory) to create an account and book rides.
+- **Accuracy of Information:** You agree to maintain accurate, truthful, and up-to-date account information, including your legal name, verified email or mobile phone number, and payment details.
+- **Security:** You are responsible for safeguarding your login credentials, federated sign-in accounts (Google Sign-In or Sign in with Apple), and one-time verification codes. You must immediately notify CAN-RIDE of any unauthorized account activity.
 
 ---
 
 ### 3. Tender-Based Bidding & Pricing Transparency
 
 - **Tender Marketplace:** Passengers initiate a ride tender by submitting pickup location, drop-off location, schedule, and requested vehicle class. Available Drivers in the zone submit binding offers.
-- **Transparent Selection:** Each offer displays the vehicle class, actual vehicle photo, driver hospitality rating, and total fare. Passengers choose the offer that best meets their preferences.
-- **Server-Authoritative Pricing:** All fares shown in the app and website are server-authoritative. The accepted bid price is the final base price for the trip, plus applicable Canadian taxes (GST/HST/PST) itemized before payment.
+- **Transparent Selection:** Each offer displays the vehicle class, actual vehicle photo, driver hospitality rating, and fare. Passengers choose the offer that best meets their preferences.
+- **Server-Authoritative Pricing:** All fares shown in the app and website are server-authoritative. The accepted bid price, together with any applicable platform/service fees and Canadian taxes (GST/HST/PST/QST), is clearly itemized before payment.
 - **No Surge Multipliers:** Fares are set directly by driver competition, not arbitrary surge pricing meters.
 
 ---
 
 ### 4. Payments, Authorizations & Receipts
 
-- **Payment Processing:** Payment is processed securely through PCI-DSS Level 1 certified payment gateways. By booking an offer, you authorize CAN-RIDE to capture the total fare on your payment method.
+- **Payment Processing:** Payments and driver payouts are processed securely through PCI-DSS Level 1 certified payment gateways (including Stripe). By booking an offer, you authorize CAN-RIDE to charge the total itemized amount to your selected payment method.
 - **When You Pay:** No charge is made while you review bids. Payment authorization or capture occurs when you choose and confirm an offer.
 - **Receipts:** An electronic itemized receipt is generated upon trip completion and emailed to your registered address or stored in your trip history.
 - **Cash Payments Prohibited:** Cash payments outside the platform for app-booked rides are strictly prohibited and violate this Agreement.
@@ -209,7 +208,7 @@ CAN-RIDE operates an online marketplace technology platform connecting passenger
 All users of the CAN-RIDE platform agree to maintain professional courtesy, safety, and mutual respect.
 
 - **Zero Tolerance Policy:** Discrimination, harassment, threatening conduct, violence, carrying unauthorized hazardous materials, or damaging vehicles is strictly forbidden and results in immediate permanent account termination.
-- **Compliance with Laws & Licensing:** Drivers and passengers must comply with all applicable Canadian federal, provincial, and municipal transportation regulations, including seatbelt usage, child restraint laws, and traffic safety rules. Driver must hold the class of driver's licence required by the applicable jurisdiction and transportation service. In Alberta, eligible TNC drivers must hold a Class 1, 2 or 4 driver's licence. Drivers must also maintain valid commercial/TNC insurance, vehicle registration, and vehicle safety inspection certificates.
+- **Compliance with Laws & Licensing:** Drivers and passengers must comply with all applicable Canadian federal, provincial, territorial, and municipal transportation regulations, including seatbelt usage, child restraint laws, and traffic safety rules. Drivers must hold the class of driver's licence required by the applicable Canadian province or territory and transportation service (for example, a Class 1, 2, or 4 driver's licence for eligible TNC drivers in Alberta), and must maintain valid commercial or TNC insurance, vehicle registration, and vehicle safety inspection certificates.
 - **Ratings & Hospitality Score:** Travelers rate drivers on greeting, vehicle cleanliness, luggage assistance, and driving comfort. Disparaging, fraudulent, or retaliatory reviews are reviewed by ops and removed.
 
 ---
@@ -224,10 +223,10 @@ To the maximum extent permitted by applicable law:
 
 ### 8. Governing Law & Dispute Resolution
 
-This Agreement is governed by and construed in accordance with the laws of the Province of Ontario and the federal laws of Canada applicable therein.
+This Agreement is governed by the federal laws of Canada and the applicable provincial or territorial laws of the Canadian jurisdiction in which the ride or service takes place (or where you reside, as required by mandatory Canadian consumer protection laws).
 
-- **Informal Resolution:** Before initiating formal proceedings, you agree to contact CAN-RIDE Support at support@can-go.ca to attempt informal resolution in good faith.
-- **Arbitration & Courts:** Any dispute that cannot be resolved informally shall be submitted to binding arbitration in Toronto, Ontario, or the competent courts of the Province of Ontario.
+- **Informal Resolution:** Before initiating formal proceedings, you agree to contact CAN-RIDE Support at [support@can-rides.ca](mailto:support@can-rides.ca) to attempt informal resolution in good faith.
+- **Arbitration & Courts:** Subject to applicable consumer protection statutes, any dispute that cannot be resolved informally shall be submitted to binding arbitration or the competent courts of the applicable Canadian jurisdiction.
 
 ---
 
@@ -235,18 +234,16 @@ This Agreement is governed by and construed in accordance with the laws of the P
 
 CAN-RIDE reserves the right to update this Agreement periodically. Continued use of the platform following notification of modifications constitutes your acceptance of the updated terms.
 
-- **Support & Inquiries:** [support@can-go.ca](mailto:support@can-go.ca)
-- **Legal & Compliance:** [legal@can-go.ca](mailto:legal@can-go.ca)
-- **Partner Inquiries:** [partner@can-go.ca](mailto:partner@can-go.ca)`,
+- **Support, Legal & Partner Inquiries:** [support@can-rides.ca](mailto:support@can-rides.ca)`,
   },
   {
     slug: 'privacy',
     kind: 'legal',
     title: 'Privacy Policy',
     sortOrder: 20,
-    bodyMd: `*Last updated: March 2026*
+    bodyMd: `*Last updated: December 2026*
 
-At **CAN-RIDE**, we respect your privacy and are committed to protecting your personal information. This Privacy Policy describes how CAN-RIDE collects, uses, discloses, and protects your personal data in compliance with the Canadian *Personal Information Protection and Electronic Documents Act* (PIPEDA) and applicable provincial privacy legislation.
+At **CAN-RIDE**, we respect your privacy and are committed to protecting your personal information across Canada. This Privacy Policy describes how CAN-RIDE collects, uses, discloses, stores, and deletes your personal data in compliance with the Canadian *Personal Information Protection and Electronic Documents Act* (PIPEDA) and applicable provincial and territorial privacy legislation.
 
 ---
 
@@ -255,17 +252,18 @@ At **CAN-RIDE**, we respect your privacy and are committed to protecting your pe
 We collect only the personal information necessary to deliver marketplace transfer services and keep accounts secure.
 
 #### A. Passenger Information
-- **Account Information:** Full name, email address, mobile phone number, profile photo, and password credentials.
-- **Trip & Location Data:** Pickup address, drop-off destination, flight numbers, scheduled dates/times, and GPS geolocation data when the app is active.
-- **Payment Information:** Payment methods and billing information. Full payment card details are tokenized and processed directly by our PCI-DSS certified payment processors; CAN-RIDE does not store full credit card numbers.
-- **Communications:** In-app chat messages, ratings, feedback, and support inquiries.
+- **Account Information:** Full name, email address, mobile phone number, profile photo, and authentication identifiers when you sign in using Email or SMS one-time codes (OTP), Google Sign-In, or Sign in with Apple.
+- **On-Device Biometrics:** If you enable optional Face ID, Touch ID, or fingerprint unlock in the app, biometric verification is handled strictly by your device's operating system. CAN-RIDE never receives, accesses, or stores your biometric data.
+- **Trip & Location Data:** Pickup address, drop-off destination, flight numbers, scheduled dates/times, and foreground GPS geolocation while you use the app to select pickup locations and follow trips.
+- **Payment Information:** Payment methods, tokenized card references, and billing records processed securely by our PCI-DSS certified payment processors (Stripe). CAN-RIDE does not store full payment card numbers.
+- **Communications & Device Data:** In-app chat messages, ratings, feedback, support inquiries, push notification device tokens, and basic app diagnostics.
 
 #### B. Driver & Carrier Partner Information
 - **Carrier Profile:** Legal name, operating business name, contact details, profile photo, and operating zones.
-- **KYC & Compliance Documents:** Government-issued driver's licence, vehicle registration, commercial or rideshare insurance certificates, vehicle inspection reports, and background verification records.
-- **Vehicle Details:** Make, model, year, colour, vehicle class, license plate, and interior/exterior vehicle photographs.
-- **Financial Details:** Direct deposit/bank account details for payouts and earnings records.
-- **Real-Time Telematics:** Live GPS coordinates and heading during active trips and when in "driving mode" to dispatch and track rides.
+- **KYC & Compliance Documents:** Government-issued driver's licence, vehicle registration, commercial or TNC rideshare insurance certificates, vehicle inspection reports, and background verification records.
+- **Vehicle Details:** Make, model, year, colour, vehicle class, licence plate, and interior/exterior vehicle photographs.
+- **Financial Details:** Payout account and tax/earnings records managed via Stripe Connect and encrypted settlement records.
+- **Real-Time Telematics:** Foreground and background GPS coordinates and heading when you set your availability online or are on an active trip, used to match nearby ride requests, track arrival, and keep passengers and ops informed.
 
 ---
 
@@ -273,12 +271,12 @@ We collect only the personal information necessary to deliver marketplace transf
 
 We use personal information to:
 - Connect passengers with nearby licensed drivers through our competitive tender system.
-- Process ride reservations, authorizations, payments, and receipts.
-- Provide live vehicle tracking, estimated arrival times, and in-trip communication.
-- Verify driver identity, vehicle safety, licensing, and regulatory compliance.
-- Detect, investigate, and prevent fraudulent transactions, unauthorized account access, and safety incidents.
-- Improve our algorithms, marketplace reliability, and user interface.
-- Comply with Canadian legal, tax, accounting, and reporting obligations.
+- Authenticate accounts via OTP, Google Sign-In, or Sign in with Apple and prevent unauthorized access.
+- Process ride reservations, authorizations, payments, payouts, and itemized receipts.
+- Provide live vehicle tracking, estimated arrival times, push notifications, and in-trip communication.
+- Verify driver identity, vehicle safety, licensing, and Canadian regulatory compliance.
+- Detect, investigate, and prevent fraudulent transactions and safety incidents.
+- Comply with Canadian legal, tax, accounting, and transport record-keeping obligations.
 
 ---
 
@@ -287,45 +285,52 @@ We use personal information to:
 CAN-RIDE does **not** sell, rent, or trade your personal data. We disclose personal information only in the following limited circumstances:
 
 - **Between Passenger and Driver:** When a ride is booked, we share the passenger's first name, pickup location, drop-off location, flight details, and in-trip chat with the accepted driver. Drivers' verified names, vehicle photos, vehicle details, hospitality scores, and live GPS locations are shared with the passenger.
-- **Service Providers & Processors:** Trusted third-party vendors who assist with SMS verification, push notifications, payment processing (e.g. Stripe), cloud hosting, and mapping APIs under strict confidentiality agreements.
+- **Service Providers & Processors:** Trusted third-party providers that deliver essential infrastructure under confidentiality and data-protection obligations, including Stripe (payments and driver payouts), Google Maps & Places API (mapping, routing, and geocoding), Firebase Cloud Messaging (push notifications), Apple and Google (optional social sign-in), SMS/email OTP delivery services, and secure cloud hosting.
 - **Safety & Legal Disclosures:** When required by Canadian law, subpoena, court order, or in emergency situations to protect the physical safety of passengers, drivers, or the public.
 
 ---
 
 ### 4. Storage, Retention & Security
 
-- **Data Security:** We implement robust administrative, technical, and physical safeguards—including SSL/TLS encryption in transit and AES encryption at rest—to safeguard your information from loss, theft, or unauthorized access.
-- **KYC Document Privacy:** Driver verification documents are stored securely in restricted-access cloud storage and accessible solely to trained compliance personnel for document verification.
-- **Data Retention:** We retain personal information for as long as your account remains active or as required by applicable tax, commercial, and transport record-keeping regulations.
+- **Data Security:** We implement administrative, technical, and physical safeguards—including SSL/TLS encryption in transit and encryption at rest—to protect your information from loss, theft, or unauthorized access.
+- **KYC Document Privacy:** Driver verification documents are stored in restricted-access cloud storage and accessible solely to trained compliance personnel for document verification and regulatory audits.
+- **Data Retention:** We retain personal information while your account remains active and for as long as needed for dispute resolution, fraud prevention, and statutory Canadian tax, commercial, and transportation record-keeping obligations.
 
 ---
 
-### 5. Your Rights & Choices
+### 5. Your Rights, Account Deletion & Choices
 
 Under Canadian privacy laws, you have the right to:
 - Access the personal information CAN-RIDE holds about you.
 - Request correction of inaccurate or incomplete personal records.
-- Request deletion of your account and associated personal data (subject to legal retention requirements).
-- Withdraw consent to marketing communications at any time.
-- Manage location permissions directly within your device settings.
+- Request deletion of your account and associated personal data.
+- Withdraw consent to optional notifications or marketing communications at any time.
+- Manage foreground/background location and notification permissions directly in your device settings.
 
-To exercise any of these rights, email **[privacy@can-go.ca](mailto:privacy@can-go.ca)** or submit a request through the CAN-RIDE app.
+- **How to Delete Your Account:** You can delete your account directly inside the CAN-RIDE app under **Profile → Delete Account**, or by emailing [support@can-rides.ca](mailto:support@can-rides.ca) from your registered email address. Upon verification, active profile data is deleted or anonymized (typically within 30 days), except where transaction, tax, safety, or dispute records must be retained as required by Canadian law.
 
----
-
-### 6. Updates to this Policy
-
-We may modify this Privacy Policy from time to time to reflect regulatory updates or service enhancements. We will notify you of material changes via app notification or email.
+To exercise any privacy rights, email [support@can-rides.ca](mailto:support@can-rides.ca) or submit a request through the CAN-RIDE app.
 
 ---
 
-### 7. Privacy Office Contact
+### 6. Children's Privacy
 
-If you have questions, concerns, or requests regarding this Privacy Policy or our privacy practices:
+CAN-RIDE is intended solely for individuals aged 18 or older (or the age of majority in their Canadian province or territory). We do not knowingly collect personal information from minors. If you believe a minor has provided personal information to us, contact [support@can-rides.ca](mailto:support@can-rides.ca) so we can promptly investigate and delete the account and data.
 
-- **Privacy Officer:** [privacy@can-go.ca](mailto:privacy@can-go.ca)
-- **General Support:** [support@can-go.ca](mailto:support@can-go.ca)
-- **Mailing Address:** CAN-RIDE Privacy Office, Toronto, Ontario, Canada`,
+---
+
+### 7. Updates to this Policy
+
+We may modify this Privacy Policy from time to time to reflect regulatory updates or service enhancements. We will post the updated version on CAN-RIDE with a revised "Last updated" date and notify you of material changes via app notification or email.
+
+---
+
+### 8. Privacy Office Contact
+
+If you have questions, concerns, or requests regarding this Privacy Policy or our privacy practices across Canada:
+
+- **Privacy & Support Contact:** [support@can-rides.ca](mailto:support@can-rides.ca)
+- **Region:** CAN-RIDE Privacy Office, Canada`,
   },
   {
     slug: 'faq-how-it-works',
@@ -405,7 +410,7 @@ If you have questions, concerns, or requests regarding this Privacy Policy or ou
     category: 'Account',
     title: 'I cannot sign in. What should I do?',
     sortOrder: 100,
-    bodyMd: `Use the same email you registered with. Request a new one-time code from the login screen. If the phone number changed, email [support@can-go.ca](mailto:support@can-go.ca) from the original address. We will never ask for your password.`,
+    bodyMd: `Use the same email you registered with. Request a new one-time code from the login screen. If the phone number changed, email [support@can-rides.ca](mailto:support@can-rides.ca) from the original address. We will never ask for your password.`,
   },
   {
     slug: 'blog-tender-marketplace',

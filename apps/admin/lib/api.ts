@@ -3,6 +3,7 @@ export const API_BASE =
 
 export const TOKEN_KEY = 'cango_admin_tokens';
 export const ADMIN_URL = 'http://127.0.0.1:3001';
+export const AUTH_EXPIRED_EVENT = 'cango:auth-expired';
 
 export type Tokens = {
   accessToken: string;
@@ -28,11 +29,20 @@ export function readTokens(): Tokens | null {
 }
 
 export function saveTokens(tokens: Tokens) {
+  if (typeof window === 'undefined') return;
   localStorage.setItem(TOKEN_KEY, JSON.stringify(tokens));
 }
 
 export function clearTokens() {
+  if (typeof window === 'undefined') return;
   localStorage.removeItem(TOKEN_KEY);
+}
+
+export function notifyAuthExpired() {
+  clearTokens();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+  }
 }
 
 export function hasPermission(perms: string[] | undefined, need: string) {
@@ -41,39 +51,143 @@ export function hasPermission(perms: string[] | undefined, need: string) {
   return perms.includes(need);
 }
 
-async function refreshAccess(refreshToken: string): Promise<Tokens | null> {
-  const res = await fetch(`${API_BASE}/auth/refresh`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ refreshToken }),
+function isAuthBypassPath(path: string): boolean {
+  return path.startsWith('/auth/login') || path.startsWith('/auth/refresh');
+}
+
+function isProtectedAdminPath(path: string): boolean {
+  return path.startsWith('/admin') || path.startsWith('/auth/me');
+}
+
+export function isTokenExpiringSoon(token: string, skewSec = 60): boolean {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return false;
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+    const json = atob(b64 + pad);
+    const payload = JSON.parse(json) as { exp?: unknown };
+    if (typeof payload.exp !== 'number') return false;
+    return payload.exp * 1000 <= Date.now() + skewSec * 1000;
+  } catch {
+    return false;
+  }
+}
+
+async function runWithCrossTabLock<T>(fn: () => Promise<T>): Promise<T> {
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.locks?.request === 'function'
+  ) {
+    return navigator.locks.request('cango_admin_refresh', fn);
+  }
+  return fn();
+}
+
+let refreshInFlight: Promise<Tokens | null> | null = null;
+
+async function refreshSession(failedAccessToken?: string): Promise<Tokens | null> {
+  if (refreshInFlight) return refreshInFlight;
+
+  refreshInFlight = runWithCrossTabLock(async () => {
+    const latest = readTokens();
+    if (!latest?.refreshToken) return null;
+
+    // Another tab or concurrent call may have already rotated tokens while we waited.
+    if (
+      latest.accessToken &&
+      latest.accessToken !== failedAccessToken &&
+      !isTokenExpiringSoon(latest.accessToken, 30)
+    ) {
+      return latest;
+    }
+
+    try {
+      const res = await fetch(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ refreshToken: latest.refreshToken }),
+      });
+      if (!res.ok) return null;
+      const next = (await res.json()) as Tokens;
+      if (!next?.accessToken) return null;
+      const merged: Tokens = { ...latest, ...next };
+      saveTokens(merged);
+      return merged;
+    } catch {
+      return null;
+    }
+  }).finally(() => {
+    refreshInFlight = null;
   });
-  if (!res.ok) return null;
-  return (await res.json()) as Tokens;
+
+  return refreshInFlight;
+}
+
+async function resolveAccessToken(
+  path: string,
+  explicitToken?: string | null,
+): Promise<string | null> {
+  if (explicitToken !== undefined) return explicitToken;
+
+  const tokens = readTokens();
+  if (!tokens?.accessToken) {
+    if (isProtectedAdminPath(path)) {
+      throw new Error('Session expired');
+    }
+    return null;
+  }
+
+  if (!isAuthBypassPath(path) && isTokenExpiringSoon(tokens.accessToken, 60)) {
+    if (tokens.refreshToken) {
+      const refreshed = await refreshSession(tokens.accessToken);
+      if (refreshed?.accessToken) return refreshed.accessToken;
+    }
+    notifyAuthExpired();
+    throw new Error('Session expired');
+  }
+
+  return tokens.accessToken;
+}
+
+async function authorizedFetch(
+  path: string,
+  makeInit: (token: string | null) => RequestInit,
+  explicitToken?: string | null,
+): Promise<Response> {
+  const token = await resolveAccessToken(path, explicitToken);
+  let res = await fetch(`${API_BASE}${path}`, makeInit(token));
+
+  if (res.status === 401 && !isAuthBypassPath(path)) {
+    const next = await refreshSession(token ?? undefined);
+    if (next?.accessToken) {
+      res = await fetch(`${API_BASE}${path}`, makeInit(next.accessToken));
+    }
+    if (res.status === 401) {
+      notifyAuthExpired();
+    }
+  }
+
+  return res;
 }
 
 export async function api<T = unknown>(
   path: string,
   opts: RequestInit & { token?: string | null; rawText?: boolean } = {},
 ): Promise<T> {
-  const tokens = readTokens();
-  const token = opts.token ?? tokens?.accessToken;
-  const headers = new Headers(opts.headers);
-  headers.set('Accept', opts.rawText ? 'text/csv' : 'application/json');
-  if (opts.body && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
-  if (token) headers.set('Authorization', `Bearer ${token}`);
-
-  let res = await fetch(`${API_BASE}${path}`, { ...opts, headers });
-
-  if (res.status === 401 && tokens?.refreshToken && !path.includes('/auth/refresh')) {
-    const next = await refreshAccess(tokens.refreshToken);
-    if (next?.accessToken) {
-      saveTokens({ ...tokens, ...next });
-      headers.set('Authorization', `Bearer ${next.accessToken}`);
-      res = await fetch(`${API_BASE}${path}`, { ...opts, headers });
-    }
-  }
+  const res = await authorizedFetch(
+    path,
+    (token) => {
+      const headers = new Headers(opts.headers);
+      headers.set('Accept', opts.rawText ? 'text/csv' : 'application/json');
+      if (opts.body && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+      return { ...opts, headers };
+    },
+    opts.token,
+  );
 
   if (opts.rawText) {
     const text = await res.text();
@@ -97,22 +211,16 @@ export async function apiBlobUrl(
   path: string,
   opts: { token?: string | null } = {},
 ): Promise<string> {
-  const tokens = readTokens();
-  const token = opts.token ?? tokens?.accessToken;
-  const headers = new Headers();
-  headers.set('Accept', '*/*');
-  if (token) headers.set('Authorization', `Bearer ${token}`);
-
-  let res = await fetch(`${API_BASE}${path}`, { headers });
-
-  if (res.status === 401 && tokens?.refreshToken && !path.includes('/auth/refresh')) {
-    const next = await refreshAccess(tokens.refreshToken);
-    if (next?.accessToken) {
-      saveTokens({ ...tokens, ...next });
-      headers.set('Authorization', `Bearer ${next.accessToken}`);
-      res = await fetch(`${API_BASE}${path}`, { headers });
-    }
-  }
+  const res = await authorizedFetch(
+    path,
+    (token) => {
+      const headers = new Headers();
+      headers.set('Accept', '*/*');
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+      return { headers };
+    },
+    opts.token,
+  );
 
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
@@ -127,23 +235,17 @@ export async function apiForm<T = unknown>(
   formData: FormData,
   opts: { method?: string; token?: string | null } = {},
 ): Promise<T> {
-  const tokens = readTokens();
-  const token = opts.token ?? tokens?.accessToken;
-  const headers = new Headers();
-  headers.set('Accept', 'application/json');
-  if (token) headers.set('Authorization', `Bearer ${token}`);
-
   const method = opts.method ?? 'POST';
-  let res = await fetch(`${API_BASE}${path}`, { method, headers, body: formData });
-
-  if (res.status === 401 && tokens?.refreshToken && !path.includes('/auth/refresh')) {
-    const next = await refreshAccess(tokens.refreshToken);
-    if (next?.accessToken) {
-      saveTokens({ ...tokens, ...next });
-      headers.set('Authorization', `Bearer ${next.accessToken}`);
-      res = await fetch(`${API_BASE}${path}`, { method, headers, body: formData });
-    }
-  }
+  const res = await authorizedFetch(
+    path,
+    (token) => {
+      const headers = new Headers();
+      headers.set('Accept', 'application/json');
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+      return { method, headers, body: formData };
+    },
+    opts.token,
+  );
 
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
