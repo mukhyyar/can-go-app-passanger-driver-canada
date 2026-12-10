@@ -2222,11 +2222,8 @@ button {
 }
 
 .app-banner-redesigned {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 32px;
-  padding: 40px 42px 36px;
+  display: block;
+  padding: 40px 42px;
 }
 
 .app-hero-split {
@@ -2712,202 +2709,6 @@ button {
 
 .download-btn:hover .download-btn-arrow {
   transform: translateX(3px);
-}
-
-.app-qr-section {
-  position: relative;
-  z-index: 1;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  padding-top: 26px;
-}
-
-.app-qr-header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 12px 20px;
-  margin-bottom: 18px;
-}
-
-.app-qr-header h3 {
-  margin: 0 0 4px;
-  font-size: 19px;
-  font-weight: 800;
-  color: #fff;
-  letter-spacing: -0.02em;
-}
-
-.app-qr-header p {
-  margin: 0;
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 13.5px;
-}
-
-.app-qr-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  font-size: 12px;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.85);
-}
-
-.app-qr-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.app-qr-grid-two {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.app-qr-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 12px 15px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  text-align: center;
-  transition:
-    border-color 0.2s ease,
-    background 0.2s ease,
-    transform 0.18s ease,
-    box-shadow 0.2s ease;
-}
-
-.app-qr-card:hover,
-.app-qr-card.is-highlighted {
-  border-color: rgba(255, 139, 141, 0.55);
-  background: rgba(229, 0, 0, 0.11);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
-}
-
-.app-qr-card:hover {
-  transform: translateY(-2px);
-}
-
-.app-qr-card-head {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-}
-
-.app-qr-role {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-}
-
-.app-qr-role.role-passenger {
-  background: rgba(229, 0, 0, 0.24);
-  color: #ffc2c2;
-}
-
-.app-qr-role.role-driver {
-  background: rgba(46, 164, 79, 0.22);
-  color: #b4f0c4;
-}
-
-.app-qr-platform {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.88);
-}
-
-.app-qr-frame {
-  width: 128px;
-  height: 128px;
-  border-radius: 14px;
-  background: #ffffff;
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
-  text-decoration: none;
-  flex-shrink: 0;
-}
-
-.app-qr-frame .qr-svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.app-qr-frame.is-soon {
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px dashed rgba(255, 255, 255, 0.26);
-  color: rgba(255, 255, 255, 0.9);
-  padding: 12px 10px;
-  gap: 7px;
-  box-shadow: none;
-}
-
-.qr-soon-badge {
-  display: inline-flex;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  color: #fff;
-}
-
-.app-qr-frame.is-soon small {
-  font-size: 11px;
-  line-height: 1.25;
-  color: rgba(255, 255, 255, 0.65);
-}
-
-.app-qr-card-foot {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-}
-
-.app-qr-card-foot strong {
-  font-size: 13.5px;
-  font-weight: 800;
-  color: #fff;
-}
-
-.app-qr-link {
-  font-size: 12px;
-  font-weight: 700;
-  color: #ff9c9d;
-  text-decoration: none;
-}
-
-.app-qr-link:hover {
-  color: #fff;
-  text-decoration: underline;
-}
-
-.app-qr-soon-text {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.56);
 }
 
 .driver-showcase {
@@ -3606,13 +3407,6 @@ button {
   .download-btn {
     width: 100%;
   }
-  .app-qr-header {
-    justify-content: center;
-    text-align: center;
-  }
-  .app-qr-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .driver-showcase {
     padding: 24px 18px;
   }
@@ -3686,10 +3480,6 @@ button {
   .footer-grid,
   .dest-grid,
   .why-grid {
-    grid-template-columns: 1fr;
-  }
-  .app-qr-grid,
-  .app-qr-grid-two {
     grid-template-columns: 1fr;
   }
   .class-row {
