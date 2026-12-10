@@ -11,8 +11,7 @@ import {
 } from '../lib/places';
 import { VEHICLE_CLASSES, vehicleImage } from '../lib/vehicles';
 import type { Place } from '../lib/types';
-import { AppPhoneMock } from './app-phone-mock';
-import { AppStoreBadges } from './app-store-badges';
+import { AppDownloadSection } from './app-download-section';
 import { AuthModal } from './auth-modal';
 import { SiteFooter } from './site-footer';
 import { SiteHeader } from './site-header';
@@ -426,62 +425,7 @@ export function LandingPage() {
       </section>
 
       <section className="lp-section" id="app">
-        <div className="app-banner" id="drivers">
-          <div className="app-banner-bg" aria-hidden>
-            <span className="app-banner-wash" />
-            <span className="app-banner-grid" />
-          </div>
-
-          <div className="app-visual">
-            <div className="app-phone-stage">
-              <div className="app-phone-wrap">
-                <AppPhoneMock />
-              </div>
-            </div>
-          </div>
-
-          <div className="app-copy">
-            <p className="lp-kicker light">Mobile</p>
-            <h2>
-              Download the <em>CAN-RIDE</em> app
-            </h2>
-            <p className="app-lead">
-              Book on the go with live tracking and marketplace bids in your pocket.
-            </p>
-
-            <ul className="app-feature-list">
-              <li>
-                <Check /> Easy booking
-              </li>
-              <li>
-                <Check /> Real-time tracking
-              </li>
-              <li>
-                <Check /> Driver photos before you pay
-              </li>
-            </ul>
-
-            <div className="app-actions">
-              <AppStoreBadges app="passenger" />
-              <a className="download-btn" href="/book">
-                Get offers on the web
-                <span className="download-btn-arrow" aria-hidden>
-                  →
-                </span>
-              </a>
-            </div>
-
-            <div className="app-qr-row">
-              <div className="qr" aria-hidden>
-                <QrMark />
-              </div>
-              <p>
-                Scan to open
-                <span>Works on iOS &amp; Android</span>
-              </p>
-            </div>
-          </div>
-        </div>
+        <AppDownloadSection />
       </section>
 
       <TestimonialsSlider />
@@ -598,39 +542,6 @@ function PinIcon() {
         fill="currentColor"
         d="M12 2.5c-3.2 0-5.8 2.5-5.8 5.7 0 4.2 5.8 13.3 5.8 13.3s5.8-9.1 5.8-13.3c0-3.2-2.6-5.7-5.8-5.7zm0 8a2.3 2.3 0 1 1 0-4.6 2.3 2.3 0 0 1 0 4.6z"
       />
-    </svg>
-  );
-}
-
-function QrMark() {
-  return (
-    <svg viewBox="0 0 29 29" width="72" height="72">
-      <rect width="29" height="29" fill="#fff" />
-      <g fill="#1a1a1a">
-        <rect x="2" y="2" width="8" height="8" />
-        <rect x="19" y="2" width="8" height="8" />
-        <rect x="2" y="19" width="8" height="8" />
-        <rect x="4" y="4" width="4" height="4" fill="#fff" />
-        <rect x="21" y="4" width="4" height="4" fill="#fff" />
-        <rect x="4" y="21" width="4" height="4" fill="#fff" />
-        <rect x="5" y="5" width="2" height="2" />
-        <rect x="22" y="5" width="2" height="2" />
-        <rect x="5" y="22" width="2" height="2" />
-        <rect x="12" y="2" width="2" height="2" />
-        <rect x="16" y="4" width="2" height="2" />
-        <rect x="13" y="7" width="3" height="2" />
-        <rect x="12" y="12" width="2" height="2" />
-        <rect x="16" y="12" width="2" height="5" />
-        <rect x="19" y="14" width="3" height="2" />
-        <rect x="23" y="12" width="4" height="2" />
-        <rect x="12" y="16" width="2" height="4" />
-        <rect x="20" y="18" width="2" height="2" />
-        <rect x="24" y="17" width="3" height="3" />
-        <rect x="19" y="22" width="2" height="5" />
-        <rect x="23" y="24" width="4" height="3" />
-        <rect x="13" y="22" width="4" height="2" />
-        <rect x="12" y="26" width="2" height="2" />
-      </g>
     </svg>
   );
 }
