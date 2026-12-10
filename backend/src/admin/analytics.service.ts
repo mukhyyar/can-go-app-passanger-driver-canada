@@ -39,8 +39,10 @@ import {
   rideFilterSql,
   rideWhere,
   type AnalyticsQuery,
+  type GroupBy,
 } from './analytics.query';
 import {
+  iterateBuckets,
   iterateDays,
   pgTz,
   resolveAnalyticsRange,
@@ -51,7 +53,7 @@ export type KpiCard = {
   key: string;
   label: string;
   value: number;
-  previous: number;
+  previous: number | null;
   changePct: number | null;
   sparkline: number[];
   unit: 'currency' | 'count' | 'percent' | 'duration' | 'distance' | 'rating';
@@ -155,8 +157,79 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     section: string,
     q: AnalyticsQuery,
     resolved: ResolvedRange,
+    perms: string[] = [],
   ) {
-    return `cango:analytics:v1:${section}:${resolved.current.start.toISOString()}:${resolved.current.end.toISOString()}:${q.timezone}:${q.compare}:${q.city ?? ''}:${q.zone ?? ''}:${q.serviceType ?? ''}:${q.vehicleType ?? ''}:${q.paymentMethod ?? ''}:${q.rideStatus ?? ''}:${q.promo ?? ''}:${q.groupBy}:${q.demo}`;
+    const tier = `${this.canFinancial(perms) ? 'F' : ''}${this.canSafety(perms) ? 'S' : ''}`;
+    return `cango:analytics:v2:${tier}:${section}:${resolved.current.start.toISOString()}:${resolved.current.end.toISOString()}:${q.timezone}:${q.compare}:${q.city ?? ''}:${q.zone ?? ''}:${q.serviceType ?? ''}:${q.vehicleType ?? ''}:${q.driverStatus ?? ''}:${q.passengerSegment ?? ''}:${q.paymentMethod ?? ''}:${q.rideStatus ?? ''}:${q.promo ?? ''}:${q.groupBy}:${q.forecastHorizon}:${q.demo}`;
+  }
+
+  private async withResolvedEntityFilters(
+    q: AnalyticsQuery,
+    resolved: ResolvedRange,
+  ): Promise<AnalyticsQuery> {
+    let next = q;
+    if (
+      q.driverStatus &&
+      Object.values(DriverApprovalStatus).includes(
+        q.driverStatus as DriverApprovalStatus,
+      )
+    ) {
+      const drivers = await this.prisma.driverProfile.findMany({
+        where: { approvalStatus: q.driverStatus as DriverApprovalStatus },
+        select: { id: true },
+      });
+      next = { ...next, _driverIds: drivers.map((d) => d.id) };
+    }
+    if (q.passengerSegment) {
+      const passengerIds = await this.resolvePassengerSegmentIds(
+        q.passengerSegment,
+        resolved,
+      );
+      if (passengerIds !== undefined) {
+        next = { ...next, _passengerIds: passengerIds };
+      }
+    }
+    return next;
+  }
+
+  private async resolvePassengerSegmentIds(
+    segment: string,
+    resolved: ResolvedRange,
+  ): Promise<string[] | undefined> {
+    const allowed = new Set([
+      'new',
+      'active',
+      'returning',
+      'frequent',
+      'high_value',
+      'at_risk',
+      'dormant',
+    ]);
+    if (!allowed.has(segment)) return undefined;
+    const now = resolved.current.end;
+    const d14 = new Date(now.getTime() - 14 * 86400_000);
+    const d30 = new Date(now.getTime() - 30 * 86400_000);
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT p.id
+      FROM "PassengerProfile" p
+      JOIN "User" u ON u.id = p."userId"
+      LEFT JOIN LATERAL (
+        SELECT COUNT(*) FILTER (WHERE r."status" = 'COMPLETED') AS rides,
+               MAX(r."createdAt") AS last_ride,
+               COALESCE(SUM(COALESCE((r."priceSnapshot"->>'passengerTotal')::numeric, 0)) FILTER (WHERE r."status" = 'COMPLETED'), 0) AS spend
+        FROM "Ride" r WHERE r."passengerId" = p.id
+      ) s ON TRUE
+      WHERE (
+        (${segment} = 'new' AND u."createdAt" >= ${resolved.current.start})
+        OR (${segment} = 'active' AND s.last_ride >= ${d14})
+        OR (${segment} = 'returning' AND s.rides >= 2)
+        OR (${segment} = 'frequent' AND s.rides >= 8)
+        OR (${segment} = 'high_value' AND s.spend >= 200)
+        OR (${segment} = 'at_risk' AND s.last_ride < ${d14} AND s.last_ride >= ${d30})
+        OR (${segment} = 'dormant' AND (s.last_ride < ${d30} OR s.last_ride IS NULL))
+      )
+    `;
+    return rows.map((r) => r.id);
   }
 
   async meta() {
@@ -215,18 +288,20 @@ export class AdminAnalyticsService implements OnModuleDestroy {
   async overview(q: AnalyticsQuery, perms: string[]) {
     const resolved = this.resolve(q);
     if (q.demo) return this.demoOverview(resolved, q);
-    return this.cached(this.cacheKey('overview', q, resolved), 90, () =>
-      this.buildOverview(q, resolved, perms),
-    );
+    return this.cached(this.cacheKey('overview', q, resolved, perms), 90, async () => {
+      const enriched = await this.withResolvedEntityFilters(q, resolved);
+      return this.buildOverview(enriched, resolved, perms);
+    });
   }
 
   async section(section: string, q: AnalyticsQuery, perms: string[]) {
     const resolved = this.resolve(q);
     if (q.demo) return this.demoSection(section, resolved, q);
     const ttl = section === 'live' ? 20 : 90;
-    return this.cached(this.cacheKey(section, q, resolved), ttl, () =>
-      this.buildSection(section, q, resolved, perms),
-    );
+    return this.cached(this.cacheKey(section, q, resolved, perms), ttl, async () => {
+      const enriched = await this.withResolvedEntityFilters(q, resolved);
+      return this.buildSection(section, enriched, resolved, perms);
+    });
   }
 
   private canFinancial(perms: string[]) {
@@ -254,9 +329,11 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       q.compare === 'year' ? resolved.previousYear : resolved.previous;
     const [cur, prev, series, live, currency] = await Promise.all([
       this.periodStats(q, resolved.current.start, resolved.current.end),
-      this.periodStats(q, compareRange.start, compareRange.end),
+      q.compare === 'none'
+        ? Promise.resolve(null)
+        : this.periodStats(q, compareRange.start, compareRange.end),
       this.dailySeries(q, resolved),
-      this.liveNow(),
+      this.liveNow(q),
       this.primaryCurrency(q, resolved.current.start, resolved.current.end),
     ]);
     const empty =
@@ -271,7 +348,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             'grossBookings',
             'Gross Bookings',
             cur.gmv,
-            prev.gmv,
+            prev ? prev.gmv : null,
             spark('gmv'),
             'currency',
             'grossBookings',
@@ -281,7 +358,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             'netRevenue',
             'Net Revenue',
             cur.netRevenue,
-            prev.netRevenue,
+            prev ? prev.netRevenue : null,
             spark('net'),
             'currency',
             'netRevenue',
@@ -291,7 +368,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             'completed',
             'Completed Rides',
             cur.completed,
-            prev.completed,
+            prev ? prev.completed : null,
             spark('completed'),
             'count',
             'completionRate',
@@ -301,7 +378,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             'requests',
             'Total Ride Requests',
             cur.requests,
-            prev.requests,
+            prev ? prev.requests : null,
             spark('rides'),
             'count',
             'completionRate',
@@ -311,7 +388,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             'avgFare',
             'Average Fare',
             cur.avgFare,
-            prev.avgFare,
+            prev ? prev.avgFare : null,
             spark('gmv'),
             'currency',
             'averageFare',
@@ -321,7 +398,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             'revPerRide',
             'Revenue per Ride',
             cur.revPerRide,
-            prev.revPerRide,
+            prev ? prev.revPerRide : null,
             spark('net'),
             'currency',
             'revenuePerRide',
@@ -331,7 +408,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             'commission',
             'Platform Commission',
             cur.commission,
-            prev.commission,
+            prev ? prev.commission : null,
             spark('net'),
             'currency',
             'netRevenue',
@@ -341,7 +418,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             'refunds',
             'Refund Amount',
             cur.refunds,
-            prev.refunds,
+            prev ? prev.refunds : null,
             spark('net'),
             'currency',
             'netRevenue',
@@ -353,7 +430,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             'completed',
             'Completed Rides',
             cur.completed,
-            prev.completed,
+            prev ? prev.completed : null,
             spark('completed'),
             'count',
             'completionRate',
@@ -363,7 +440,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             'requests',
             'Total Ride Requests',
             cur.requests,
-            prev.requests,
+            prev ? prev.requests : null,
             spark('rides'),
             'count',
             'completionRate',
@@ -376,7 +453,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'passengers',
         'Total Passengers',
         cur.totalPassengers,
-        prev.totalPassengers,
+        prev ? prev.totalPassengers : null,
         spark('rides'),
         'count',
         '',
@@ -386,7 +463,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'newPax',
         'New Passengers',
         cur.newPassengers,
-        prev.newPassengers,
+        prev ? prev.newPassengers : null,
         spark('rides'),
         'count',
         '',
@@ -396,7 +473,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'activePax',
         'Active Passengers',
         cur.activePassengers,
-        prev.activePassengers,
+        prev ? prev.activePassengers : null,
         spark('rides'),
         'count',
         '',
@@ -406,7 +483,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'returningPax',
         'Returning Passengers',
         cur.returningPassengers,
-        prev.returningPassengers,
+        prev ? prev.returningPassengers : null,
         spark('rides'),
         'count',
         'repeatRideRate',
@@ -416,7 +493,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'drivers',
         'Total Drivers',
         cur.totalDrivers,
-        prev.totalDrivers,
+        prev ? prev.totalDrivers : null,
         spark('rides'),
         'count',
         '',
@@ -426,7 +503,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'activeDrv',
         'Active Drivers',
         cur.activeDrivers,
-        prev.activeDrivers,
+        prev ? prev.activeDrivers : null,
         spark('rides'),
         'count',
         '',
@@ -436,7 +513,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'newDrv',
         'New Drivers',
         cur.newDrivers,
-        prev.newDrivers,
+        prev ? prev.newDrivers : null,
         spark('rides'),
         'count',
         '',
@@ -449,7 +526,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'completion',
         'Ride Completion Rate',
         cur.completionRate,
-        prev.completionRate,
+        prev ? prev.completionRate : null,
         spark('completed'),
         'percent',
         'completionRate',
@@ -459,7 +536,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'acceptance',
         'Acceptance Rate',
         cur.acceptanceRate,
-        prev.acceptanceRate,
+        prev ? prev.acceptanceRate : null,
         spark('rides'),
         'percent',
         'acceptanceRate',
@@ -469,7 +546,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'drvCancel',
         'Driver Cancellation Rate',
         cur.driverCancelRate,
-        prev.driverCancelRate,
+        prev ? prev.driverCancelRate : null,
         spark('rides'),
         'percent',
         'driverCancellationRate',
@@ -479,7 +556,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'paxCancel',
         'Passenger Cancellation Rate',
         cur.paxCancelRate,
-        prev.paxCancelRate,
+        prev ? prev.paxCancelRate : null,
         spark('rides'),
         'percent',
         'passengerCancellationRate',
@@ -489,7 +566,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'eta',
         'Average ETA',
         cur.avgEtaMin,
-        prev.avgEtaMin,
+        prev ? prev.avgEtaMin : null,
         spark('rides'),
         'duration',
         '',
@@ -499,7 +576,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'pickup',
         'Average Pickup Time',
         cur.avgPickupMin,
-        prev.avgPickupMin,
+        prev ? prev.avgPickupMin : null,
         spark('rides'),
         'duration',
         '',
@@ -509,7 +586,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'duration',
         'Average Trip Duration',
         cur.avgDurationMin,
-        prev.avgDurationMin,
+        prev ? prev.avgDurationMin : null,
         spark('rides'),
         'duration',
         '',
@@ -519,7 +596,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'distance',
         'Average Trip Distance',
         cur.avgDistanceKm,
-        prev.avgDistanceKm,
+        prev ? prev.avgDistanceKm : null,
         spark('rides'),
         'distance',
         '',
@@ -541,7 +618,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       kpis: { business, growth, operations },
       trend: series,
       funnel,
-      insights: this.insights(cur, prev, live),
+      insights: this.insights(cur, prev, live, q),
       live,
       definitions: METRIC_DEFINITIONS,
     };
@@ -564,6 +641,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             ? `${resolved.currentLabel} vs prior year`
             : resolved.compareLabel,
       compare: q.compare,
+      groupBy: q.groupBy,
       timezone: resolved.timezone,
     };
   }
@@ -572,7 +650,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     key: string,
     label: string,
     value: number,
-    previous: number,
+    previous: number | null,
     sparkline: number[],
     unit: KpiCard['unit'],
     defKey: string,
@@ -583,7 +661,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       label,
       value,
       previous,
-      changePct: changePct(value, previous),
+      changePct: previous === null ? null : changePct(value, previous),
       sparkline: sparkline.slice(-14),
       unit,
       definition: METRIC_DEFINITIONS[defKey] ?? '',
@@ -642,7 +720,18 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         _count: { _all: true },
       }),
       this.prisma.refund.aggregate({
-        where: { status: 'succeeded', createdAt: { gte: start, lt: end } },
+        where: {
+          status: 'succeeded',
+          createdAt: { gte: start, lt: end },
+          ...(q.paymentMethod || Object.keys(this.rideRelationFilter(q)).length
+            ? {
+                payment: {
+                  ...(q.paymentMethod ? { provider: q.paymentMethod } : {}),
+                  ride: this.rideRelationFilter(q),
+                },
+              }
+            : {}),
+        },
         _sum: { amount: true },
       }),
       this.snapshotSums(q, start, end),
@@ -652,8 +741,12 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       this.prisma.user.count({
         where: { role: UserRole.DRIVER, createdAt: { gte: start, lt: end } },
       }),
-      this.prisma.user.count({ where: { role: UserRole.PASSENGER } }),
-      this.prisma.user.count({ where: { role: UserRole.DRIVER } }),
+      this.prisma.user.count({
+        where: { role: UserRole.PASSENGER, createdAt: { lt: end } },
+      }),
+      this.prisma.user.count({
+        where: { role: UserRole.DRIVER, createdAt: { lt: end } },
+      }),
       this.prisma.ride.findMany({
         where: { ...where, status: RideStatus.COMPLETED },
         distinct: ['passengerId'],
@@ -744,11 +837,30 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     };
   }
 
-  private rideRelationFilter(q: AnalyticsQuery): Prisma.RideWhereInput {
+  private rideRelationFilter(
+    q: AnalyticsQuery,
+    opts?: { includeStatus?: boolean },
+  ): Prisma.RideWhereInput {
     const f: Prisma.RideWhereInput = {};
     if (q.serviceType) f.serviceType = q.serviceType;
+    if (q.rideType && q.rideType !== q.serviceType) {
+      f.serviceType = q.rideType;
+    }
+    if (
+      opts?.includeStatus !== false &&
+      q.rideStatus &&
+      Object.values(RideStatus).includes(q.rideStatus as RideStatus)
+    ) {
+      f.status = q.rideStatus as RideStatus;
+    }
     if (q.promo) f.promoCode = q.promo;
     if (q.vehicleType) f.vehicleClassIds = { has: q.vehicleType };
+    if (q._driverIds !== undefined) {
+      f.assignedDriverId = { in: q._driverIds };
+    }
+    if (q._passengerIds !== undefined) {
+      f.passengerId = { in: q._passengerIds };
+    }
     const label = q.zone || q.city;
     if (label) {
       f.OR = [
@@ -865,17 +977,10 @@ export class AdminAnalyticsService implements OnModuleDestroy {
   private async dailySeries(q: AnalyticsQuery, resolved: ResolvedRange) {
     const tz = pgTz(resolved.timezone);
     const extra = rideFilterSql(q);
-    const trunc =
-      q.groupBy === 'hour'
-        ? 'hour'
-        : q.groupBy === 'week'
-          ? 'week'
-          : q.groupBy === 'month'
-            ? 'month'
-            : 'day';
+    const { trunc, fmt } = sqlBucketFormat(q.groupBy);
     const rows = await this.prisma.$queryRaw<
       Array<{
-        bucket: Date;
+        bucket: string;
         rides: number;
         completed: number;
         gmv: number;
@@ -883,7 +988,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       }>
     >`
       SELECT
-        date_trunc(${trunc}, r."createdAt" AT TIME ZONE ${tz}) AS bucket,
+        to_char(date_trunc(${trunc}, r."createdAt" AT TIME ZONE ${tz}), ${fmt}) AS bucket,
         COUNT(*)::int AS rides,
         COUNT(*) FILTER (WHERE r."status" = 'COMPLETED')::int AS completed,
         COALESCE(SUM(COALESCE(p.paid_amount, 0)), 0) AS gmv,
@@ -900,14 +1005,15 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       GROUP BY 1
       ORDER BY 1
     `;
-    const days = iterateDays(
+    const buckets = iterateBuckets(
       resolved.current.start,
       resolved.current.end,
       resolved.timezone,
+      q.groupBy,
     );
     const map = new Map(
       rows.map((r) => [
-        isoBucket(r.bucket, trunc),
+        r.bucket,
         {
           rides: Number(r.rides),
           completed: Number(r.completed),
@@ -916,16 +1022,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         },
       ]),
     );
-    if (trunc !== 'day') {
-      return rows.map((r) => ({
-        date: isoBucket(r.bucket, trunc),
-        rides: Number(r.rides),
-        completed: Number(r.completed),
-        gmv: round2(asNum(r.gmv)),
-        net: round2(asNum(r.net)),
-      }));
-    }
-    return days.map((date) => ({
+    return buckets.map((date) => ({
       date,
       rides: map.get(date)?.rides ?? 0,
       completed: map.get(date)?.completed ?? 0,
@@ -977,12 +1074,17 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     return { steps, edges: funnelEdges(steps) };
   }
 
-  async liveNow() {
+  async liveNow(q?: AnalyticsQuery) {
     const onlineSince = new Date(Date.now() - 5 * 60_000);
     const today = resolveAnalyticsRange({
       range: 'today',
-      timezone: 'America/Toronto',
+      timezone: q?.timezone || 'America/Toronto',
     });
+    const rel = q ? this.rideRelationFilter(q, { includeStatus: false }) : {};
+    const driverLocWhere: Prisma.DriverLocationCurrentWhereInput = {
+      recordedAt: { gte: onlineSince },
+      ...(q?._driverIds !== undefined ? { driverId: { in: q._driverIds } } : {}),
+    };
     const [
       online,
       onTrip,
@@ -995,33 +1097,43 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       todayPay,
     ] = await Promise.all([
       this.prisma.driverLocationCurrent.count({
-        where: { recordedAt: { gte: onlineSince } },
+        where: driverLocWhere,
       }),
-      this.prisma.ride.count({ where: { status: { in: ACTIVE_TRIP } } }),
-      this.prisma.ride.count({ where: { status: { in: ACTIVE_TRIP } } }),
       this.prisma.ride.count({
-        where: { status: RideStatus.WAITING_FOR_OFFERS },
+        where: { ...rel, status: { in: ACTIVE_TRIP } },
       }),
-      this.prisma.ride.count({ where: { status: { in: OPEN_REQ } } }),
+      this.prisma.ride.count({
+        where: { ...rel, status: { in: ACTIVE_TRIP } },
+      }),
+      this.prisma.ride.count({
+        where: { ...rel, status: RideStatus.WAITING_FOR_OFFERS },
+      }),
+      this.prisma.ride.count({
+        where: { ...rel, status: { in: OPEN_REQ } },
+      }),
       this.prisma.ride.count({
         where: {
+          ...rel,
           status: RideStatus.COMPLETED,
           createdAt: { gte: today.current.start },
         },
       }),
       this.prisma.ride.count({
         where: {
+          ...rel,
           status: { in: CANCELLED },
           createdAt: { gte: today.current.start },
         },
       }),
       this.prisma.ride.count({
-        where: { createdAt: { gte: today.current.start } },
+        where: { ...rel, createdAt: { gte: today.current.start } },
       }),
       this.prisma.payment.aggregate({
         where: {
           status: { in: PAID_STATUSES },
           createdAt: { gte: today.current.start },
+          ...(q?.paymentMethod ? { provider: q.paymentMethod } : {}),
+          ...(Object.keys(rel).length ? { ride: rel } : {}),
         },
         _sum: { amount: true },
       }),
@@ -1048,34 +1160,49 @@ export class AdminAnalyticsService implements OnModuleDestroy {
 
   private insights(
     cur: Awaited<ReturnType<AdminAnalyticsService['periodStats']>>,
-    prev: Awaited<ReturnType<AdminAnalyticsService['periodStats']>>,
+    prev: Awaited<ReturnType<AdminAnalyticsService['periodStats']>> | null,
     live: Awaited<ReturnType<AdminAnalyticsService['liveNow']>>,
+    q?: AnalyticsQuery,
   ): Insight[] {
     const out: Insight[] = [];
-    const demand = changePct(cur.requests, prev.requests);
-    if (demand != null && Math.abs(demand) >= 5) {
-      out.push({
-        severity: demand >= 0 ? 'positive' : 'warning',
-        text: `Ride demand ${demand >= 0 ? 'increased' : 'decreased'} ${Math.abs(demand)}% compared with the previous period.`,
-      });
-    }
-    if (cur.paxCancelRate >= 12) {
+    const vsText =
+      q?.compare === 'year'
+        ? 'compared with the prior year.'
+        : 'compared with the previous period.';
+    if (prev && q?.compare !== 'none') {
+      const demand = changePct(cur.requests, prev.requests);
+      if (demand != null && Math.abs(demand) >= 5) {
+        out.push({
+          severity: demand >= 0 ? 'positive' : 'warning',
+          text: `Ride demand ${demand >= 0 ? 'increased' : 'decreased'} ${Math.abs(demand)}% ${vsText}`,
+        });
+      }
+      if (cur.paxCancelRate >= 12) {
+        out.push({
+          severity: cur.paxCancelRate >= 18 ? 'critical' : 'warning',
+          text: `Passenger cancellation rate reached ${cur.paxCancelRate}%, ${round1(cur.paxCancelRate - prev.paxCancelRate)} points vs ${q?.compare === 'year' ? 'prior year' : 'previous period'}.`,
+        });
+      }
+      const ret = changePct(
+        cur.returningPassengers,
+        prev.returningPassengers,
+      );
+      if (ret != null && ret > 0) {
+        out.push({
+          severity: 'positive',
+          text: `Returning passenger volume improved ${ret}%.`,
+        });
+      }
+    } else if (cur.paxCancelRate >= 12) {
       out.push({
         severity: cur.paxCancelRate >= 18 ? 'critical' : 'warning',
-        text: `Passenger cancellation rate reached ${cur.paxCancelRate}%, ${round1(cur.paxCancelRate - prev.paxCancelRate)} points vs previous period.`,
+        text: `Passenger cancellation rate reached ${cur.paxCancelRate}%.`,
       });
     }
     if (live.shortage) {
       out.push({
         severity: live.demandSupplyRatio >= 2 ? 'critical' : 'warning',
         text: `Driver supply is below demand right now (demand/supply ${live.demandSupplyRatio}×). Unmatched requests: ${live.unmatchedRequests}.`,
-      });
-    }
-    const ret = changePct(cur.returningPassengers, prev.returningPassengers);
-    if (ret != null && ret > 0) {
-      out.push({
-        severity: 'positive',
-        text: `Returning passenger volume improved ${ret}%.`,
       });
     }
     if (cur.completionRate < 70 && cur.requests > 0) {
@@ -1132,7 +1259,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         return this.safetySection(q, resolved, perms);
       case 'live':
         return {
-          live: await this.liveNow(),
+          live: await this.liveNow(q),
           lastUpdated: new Date().toISOString(),
         };
       case 'heatmap':
@@ -1157,7 +1284,9 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       byDuration,
     ] = await Promise.all([
       this.periodStats(q, resolved.current.start, resolved.current.end),
-      this.periodStats(q, compareRange.start, compareRange.end),
+      q.compare === 'none'
+        ? Promise.resolve(null)
+        : this.periodStats(q, compareRange.start, compareRange.end),
       this.dailySeries(q, resolved),
       this.countByHour(q, resolved),
       this.prisma.ride.groupBy({
@@ -1184,7 +1313,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'requests',
           'Requests',
           cur.requests,
-          prev.requests,
+          prev ? prev.requests : null,
           series.map((s) => s.rides),
           'count',
           'completionRate',
@@ -1194,7 +1323,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'search',
           'Searching for Driver',
           cur.searching,
-          prev.searching,
+          prev ? prev.searching : null,
           series.map((s) => s.rides),
           'count',
           '',
@@ -1204,7 +1333,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'assigned',
           'Driver Assigned',
           cur.assigned,
-          prev.assigned,
+          prev ? prev.assigned : null,
           series.map((s) => s.rides),
           'count',
           '',
@@ -1214,7 +1343,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'arrived',
           'Driver Arrived',
           cur.arrived,
-          prev.arrived,
+          prev ? prev.arrived : null,
           series.map((s) => s.rides),
           'count',
           '',
@@ -1224,7 +1353,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'started',
           'Trips Started',
           cur.started,
-          prev.started,
+          prev ? prev.started : null,
           series.map((s) => s.rides),
           'count',
           '',
@@ -1234,7 +1363,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'completed',
           'Completed',
           cur.completed,
-          prev.completed,
+          prev ? prev.completed : null,
           series.map((s) => s.completed),
           'count',
           'completionRate',
@@ -1244,7 +1373,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'cancelled',
           'Cancelled',
           cur.cancelled,
-          prev.cancelled,
+          prev ? prev.cancelled : null,
           series.map((s) => s.rides),
           'count',
           'cancellationRate',
@@ -1254,7 +1383,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'failed',
           'Failed / Expired',
           cur.failed,
-          prev.failed,
+          prev ? prev.failed : null,
           series.map((s) => s.rides),
           'count',
           '',
@@ -1396,7 +1525,9 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       q.compare === 'year' ? resolved.previousYear : resolved.previous;
     const [cur, prev, series] = await Promise.all([
       this.periodStats(q, resolved.current.start, resolved.current.end),
-      this.periodStats(q, compareRange.start, compareRange.end),
+      q.compare === 'none'
+        ? Promise.resolve(null)
+        : this.periodStats(q, compareRange.start, compareRange.end),
       this.dailySeries(q, resolved),
     ]);
     const breakdown = [
@@ -1420,11 +1551,13 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       range: this.rangeMeta(resolved, q),
       lastUpdated: new Date().toISOString(),
       series,
-      previous: {
-        gmv: prev.gmv,
-        net: prev.netRevenue,
-        commission: prev.commission,
-      },
+      previous: prev
+        ? {
+            gmv: prev.gmv,
+            net: prev.netRevenue,
+            commission: prev.commission,
+          }
+        : null,
       stacked: series.map((s) => ({
         date: s.date,
         commission: s.net,
@@ -1437,7 +1570,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'gmv',
           'Gross Bookings',
           cur.gmv,
-          prev.gmv,
+          prev ? prev.gmv : null,
           series.map((s) => s.gmv),
           'currency',
           'grossBookings',
@@ -1447,7 +1580,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'net',
           'Net Revenue',
           cur.netRevenue,
-          prev.netRevenue,
+          prev ? prev.netRevenue : null,
           series.map((s) => s.net),
           'currency',
           'netRevenue',
@@ -1457,7 +1590,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'commission',
           'Platform Commission',
           cur.commission,
-          prev.commission,
+          prev ? prev.commission : null,
           series.map((s) => s.net),
           'currency',
           'netRevenue',
@@ -1467,7 +1600,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'driver',
           'Driver Earnings',
           cur.driverEarnings,
-          prev.driverEarnings,
+          prev ? prev.driverEarnings : null,
           series.map((s) => s.gmv),
           'currency',
           '',
@@ -1477,7 +1610,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'tax',
           'Taxes',
           cur.tax,
-          prev.tax,
+          prev ? prev.tax : null,
           series.map((s) => s.gmv),
           'currency',
           '',
@@ -1487,7 +1620,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'disc',
           'Discounts',
           cur.discounts,
-          prev.discounts,
+          prev ? prev.discounts : null,
           series.map((s) => s.gmv),
           'currency',
           '',
@@ -1497,7 +1630,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'ref',
           'Refunds',
           cur.refunds,
-          prev.refunds,
+          prev ? prev.refunds : null,
           series.map((s) => s.net),
           'currency',
           '',
@@ -1507,7 +1640,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'tips',
           'Tips',
           cur.tips,
-          prev.tips,
+          prev ? prev.tips : null,
           series.map((s) => s.gmv),
           'currency',
           '',
@@ -1524,6 +1657,15 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       resolved.current.end,
       q,
     );
+    const driverEndFilter = { createdAt: { lt: resolved.current.end } };
+    const statusFilter =
+      q.driverStatus &&
+      Object.values(DriverApprovalStatus).includes(
+        q.driverStatus as DriverApprovalStatus,
+      )
+        ? { approvalStatus: q.driverStatus as DriverApprovalStatus }
+        : {};
+    const rideRel = this.rideRelationFilter(q);
     const [
       total,
       approved,
@@ -1537,20 +1679,41 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       ratings,
       top,
     ] = await Promise.all([
-      this.prisma.driverProfile.count(),
       this.prisma.driverProfile.count({
-        where: { approvalStatus: DriverApprovalStatus.APPROVED },
+        where: { ...driverEndFilter, ...statusFilter },
       }),
       this.prisma.driverProfile.count({
-        where: { approvalStatus: DriverApprovalStatus.PENDING_KYC },
+        where: {
+          ...driverEndFilter,
+          approvalStatus: DriverApprovalStatus.APPROVED,
+        },
       }),
       this.prisma.driverProfile.count({
-        where: { approvalStatus: DriverApprovalStatus.SUSPENDED },
+        where: {
+          ...driverEndFilter,
+          approvalStatus: DriverApprovalStatus.PENDING_KYC,
+        },
+      }),
+      this.prisma.driverProfile.count({
+        where: {
+          ...driverEndFilter,
+          approvalStatus: DriverApprovalStatus.SUSPENDED,
+        },
       }),
       this.prisma.driverLocationCurrent.count({
-        where: { recordedAt: { gte: onlineSince } },
+        where: {
+          recordedAt: { gte: onlineSince },
+          ...(q._driverIds !== undefined
+            ? { driverId: { in: q._driverIds } }
+            : {}),
+        },
       }),
-      this.prisma.ride.count({ where: { status: { in: ACTIVE_TRIP } } }),
+      this.prisma.ride.count({
+        where: {
+          ...this.rideRelationFilter(q, { includeStatus: false }),
+          status: { in: ACTIVE_TRIP },
+        },
+      }),
       this.prisma.ride.findMany({
         where: { ...whereRides, assignedDriverId: { not: null } },
         distinct: ['assignedDriverId'],
@@ -1559,12 +1722,14 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       this.prisma.offer.count({
         where: {
           createdAt: { gte: resolved.current.start, lt: resolved.current.end },
+          ...(Object.keys(rideRel).length ? { ride: rideRel } : {}),
         },
       }),
       this.prisma.offer.count({
         where: {
           status: 'SELECTED',
           createdAt: { gte: resolved.current.start, lt: resolved.current.end },
+          ...(Object.keys(rideRel).length ? { ride: rideRel } : {}),
         },
       }),
       this.prisma.rating.aggregate({
@@ -1798,7 +1963,9 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       cancel,
       series,
     ] = await Promise.all([
-      this.prisma.user.count({ where: { role: UserRole.PASSENGER } }),
+      this.prisma.user.count({
+        where: { role: UserRole.PASSENGER, createdAt: { lt: end } },
+      }),
       this.prisma.user.count({
         where: { role: UserRole.PASSENGER, createdAt: { gte: start, lt: end } },
       }),
@@ -1812,13 +1979,10 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           rideStatus: RideStatus.PASSENGER_CANCELLED,
         }),
       }),
-      this.dailyRegistrations(resolved),
+      this.dailyRegistrations(q, resolved),
     ]);
     const active = await this.prisma.ride.findMany({
-      where: {
-        createdAt: { gte: start, lt: end },
-        status: RideStatus.COMPLETED,
-      },
+      where: rideWhere(start, end, q, { status: RideStatus.COMPLETED }),
       distinct: ['passengerId'],
       select: { passengerId: true },
     });
@@ -1937,22 +2101,38 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     };
   }
 
-  private async dailyRegistrations(resolved: ResolvedRange) {
+  private async dailyRegistrations(
+    q: AnalyticsQuery,
+    resolved: ResolvedRange,
+  ) {
     const tz = pgTz(resolved.timezone);
+    const { trunc, fmt } = sqlBucketFormat(q.groupBy);
     const rows = await this.prisma.$queryRaw<
-      Array<{ date: Date; pax: number; drv: number }>
+      Array<{ date: string; pax: number; drv: number }>
     >`
-      SELECT date_trunc('day', u."createdAt" AT TIME ZONE ${tz}) AS date,
+      SELECT to_char(date_trunc(${trunc}, u."createdAt" AT TIME ZONE ${tz}), ${fmt}) AS date,
         COUNT(*) FILTER (WHERE u.role = 'PASSENGER')::int AS pax,
         COUNT(*) FILTER (WHERE u.role = 'DRIVER')::int AS drv
       FROM "User" u
       WHERE u."createdAt" >= ${resolved.current.start} AND u."createdAt" < ${resolved.current.end}
       GROUP BY 1 ORDER BY 1
     `;
-    return rows.map((r) => ({
-      date: isoBucket(r.date, 'day'),
-      new: Number(r.pax),
-      drivers: Number(r.drv),
+    const buckets = iterateBuckets(
+      resolved.current.start,
+      resolved.current.end,
+      resolved.timezone,
+      q.groupBy,
+    );
+    const map = new Map(
+      rows.map((r) => [
+        r.date,
+        { new: Number(r.pax), drivers: Number(r.drv) },
+      ]),
+    );
+    return buckets.map((date) => ({
+      date,
+      new: map.get(date)?.new ?? 0,
+      drivers: map.get(date)?.drivers ?? 0,
     }));
   }
 
@@ -2464,7 +2644,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
   private async operationsSection(q: AnalyticsQuery, resolved: ResolvedRange) {
     const [heatmap, live, byHour, zones] = await Promise.all([
       this.hourDayHeatmap(q, resolved),
-      this.liveNow(),
+      this.liveNow(q),
       this.countByHour(q, resolved),
       this.zoneTable(q, resolved),
     ]);
@@ -2678,7 +2858,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         },
       }),
       this.lowestRatedDrivers(resolved),
-      this.ratingTrend(resolved),
+      this.ratingTrend(q, resolved),
     ]);
     const five = dist.find((d) => d.stars === 5)?.value ?? 0;
     const one = dist.find((d) => d.stars === 1)?.value ?? 0;
@@ -2703,19 +2883,27 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     };
   }
 
-  private async ratingTrend(resolved: ResolvedRange) {
+  private async ratingTrend(q: AnalyticsQuery, resolved: ResolvedRange) {
     const tz = pgTz(resolved.timezone);
+    const { trunc, fmt } = sqlBucketFormat(q.groupBy);
     const rows = await this.prisma.$queryRaw<
-      Array<{ date: Date; avg: number }>
+      Array<{ date: string; avg: number }>
     >`
-      SELECT date_trunc('day', "createdAt" AT TIME ZONE ${tz}) AS date, AVG(stars)::numeric AS avg
+      SELECT to_char(date_trunc(${trunc}, "createdAt" AT TIME ZONE ${tz}), ${fmt}) AS date, AVG(stars)::numeric AS avg
       FROM "Rating"
       WHERE "createdAt" >= ${resolved.current.start} AND "createdAt" < ${resolved.current.end}
       GROUP BY 1 ORDER BY 1
     `;
-    return rows.map((r) => ({
-      date: isoBucket(r.date, 'day'),
-      avg: round1(asNum(r.avg)),
+    const buckets = iterateBuckets(
+      resolved.current.start,
+      resolved.current.end,
+      resolved.timezone,
+      q.groupBy,
+    );
+    const map = new Map(rows.map((r) => [r.date, round1(asNum(r.avg))]));
+    return buckets.map((date) => ({
+      date,
+      avg: map.get(date) ?? 0,
     }));
   }
 
@@ -2763,6 +2951,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     if (!this.canSafety(perms)) {
       return { denied: true, message: 'Missing analytics.safety permission.' };
     }
+    const { trunc, fmt } = sqlBucketFormat(q.groupBy);
     const start = resolved.current.start;
     const end = resolved.current.end;
     const [
@@ -2798,13 +2987,20 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       this.prisma.riskFlag.count({
         where: { createdAt: { gte: start, lt: end } },
       }),
-      this.prisma.$queryRaw<Array<{ date: Date; n: number }>>`
-          SELECT date_trunc('day', "createdAt" AT TIME ZONE ${pgTz(resolved.timezone)}) AS date, COUNT(*)::int AS n
+      this.prisma.$queryRaw<Array<{ date: string; n: number }>>`
+          SELECT to_char(date_trunc(${trunc}, "createdAt" AT TIME ZONE ${pgTz(resolved.timezone)}), ${fmt}) AS date, COUNT(*)::int AS n
           FROM "SupportCase"
           WHERE "createdAt" >= ${start} AND "createdAt" < ${end}
           GROUP BY 1 ORDER BY 1
         `,
     ]);
+    const buckets = iterateBuckets(
+      resolved.current.start,
+      resolved.current.end,
+      resolved.timezone,
+      q.groupBy,
+    );
+    const trendMap = new Map(trend.map((t) => [t.date, Number(t.n)]));
     return {
       demo: false,
       empty: reports === 0 && fraud === 0,
@@ -2820,9 +3016,9 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         accountSuspensions: suspensions,
         fraudFlags: fraud,
       },
-      trend: trend.map((t) => ({
-        date: isoBucket(t.date, 'day'),
-        cases: Number(t.n),
+      trend: buckets.map((date) => ({
+        date,
+        cases: trendMap.get(date) ?? 0,
       })),
       note: 'Counts only — case details and identities are hidden on this dashboard.',
     };
@@ -2837,9 +3033,10 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     dir: 'asc' | 'desc' = 'desc',
   ) {
     const resolved = this.resolve(q);
+    const enriched = await this.withResolvedEntityFilters(q, resolved);
     const start = resolved.current.start;
     const end = resolved.current.end;
-    let where = rideWhere(start, end, q);
+    let where = rideWhere(start, end, enriched);
     if (metric === 'completed' || metric.endsWith(':completed')) {
       where = { ...where, status: RideStatus.COMPLETED };
     } else if (metric.includes('cancel')) {
@@ -2950,7 +3147,14 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           city: q.city,
           zone: q.zone,
           serviceType: q.serviceType,
+          vehicleType: q.vehicleType,
+          driverStatus: q.driverStatus,
+          passengerSegment: q.passengerSegment,
+          paymentMethod: q.paymentMethod,
+          rideStatus: q.rideStatus,
           promo: q.promo,
+          groupBy: q.groupBy,
+          compare: q.compare,
         }),
       ],
       [],
@@ -2962,7 +3166,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         lines.push([
           k.label,
           String(k.value),
-          String(k.previous),
+          String(k.previous ?? ''),
           String(k.changePct ?? ''),
         ]);
       }
@@ -3062,22 +3266,54 @@ export class AdminAnalyticsService implements OnModuleDestroy {
   }
 
   private demoOverview(resolved: ResolvedRange, q: AnalyticsQuery) {
-    const days = iterateDays(
+    const buckets = iterateBuckets(
       resolved.current.start,
       resolved.current.end,
       resolved.timezone,
+      q.groupBy,
     );
-    const trend = days.map((date, i) => {
-      const v = seeded(date, 40, 90);
-      return {
-        date,
-        rides: Math.round(v),
-        completed: Math.round(v * 0.82),
-        gmv: round2(v * 18),
-        net: round2(v * 2.6),
-      };
+    const activeFilters = [
+      q.city,
+      q.zone,
+      q.serviceType,
+      q.vehicleType,
+      q.driverStatus,
+      q.passengerSegment,
+      q.paymentMethod,
+      q.rideStatus,
+      q.promo,
+    ].filter(Boolean);
+    const filterKey = activeFilters.join('|');
+    const filterScale = filterKey ? seeded(`filter:${filterKey}`, 0.35, 0.85) : 1;
+    const [volMin, volMax] =
+      q.groupBy === 'hour'
+        ? [4, 12]
+        : q.groupBy === 'week'
+          ? [280, 580]
+          : q.groupBy === 'month'
+            ? [1100, 2400]
+            : [40, 90];
+    const trend = buckets.map((date) => {
+      const base = seeded(`${date}:${q.groupBy}:${filterKey}`, volMin, volMax);
+      const rides = Math.max(1, Math.round(base * filterScale));
+      const completionFactor = seeded(`comp:${date}:${filterKey}`, 0.78, 0.88);
+      const completed = Math.min(rides, Math.round(rides * completionFactor));
+      const fare = seeded(`fare:${date}:${filterKey}`, 24, 34);
+      const gmv = round2(completed * fare);
+      const net = round2(gmv * 0.145);
+      return { date, rides, completed, gmv, net };
     });
+    const totalRides = trend.reduce((s, t) => s + t.rides, 0);
+    const totalCompleted = trend.reduce((s, t) => s + t.completed, 0);
+    const totalGmv = round2(trend.reduce((s, t) => s + t.gmv, 0));
+    const totalNet = round2(trend.reduce((s, t) => s + t.net, 0));
+    const avgFare = totalCompleted ? round2(totalGmv / totalCompleted) : 0;
+    const revPerRide = totalCompleted ? round2(totalNet / totalCompleted) : 0;
+    const commission = round2(totalNet * 1.06);
+    const refunds = round2(commission - totalNet);
     const spark = trend.map((t) => t.gmv);
+    const prevMult =
+      q.compare === 'none' ? null : q.compare === 'year' ? 0.81 : 0.89;
     const mk = (
       key: string,
       label: string,
@@ -3085,7 +3321,29 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       unit: KpiCard['unit'],
       drill: string,
     ): KpiCard =>
-      this.kpi(key, label, value, round2(value * 0.89), spark, unit, '', drill);
+      this.kpi(
+        key,
+        label,
+        value,
+        prevMult === null ? null : round2(value * prevMult),
+        spark,
+        unit,
+        '',
+        drill,
+      );
+    const reqStep = totalRides;
+    const searchStep = Math.round(reqStep * 0.96);
+    const acceptedStep = Math.round(reqStep * 0.91);
+    const arrivedStep = Math.round(reqStep * 0.88);
+    const startedStep = Math.max(totalCompleted, Math.round(reqStep * 0.86));
+    const funnelSteps = [
+      { key: 'requested', label: 'Ride Requested', value: reqStep },
+      { key: 'search', label: 'Driver Search', value: searchStep },
+      { key: 'accepted', label: 'Driver Accepted', value: acceptedStep },
+      { key: 'arrived', label: 'Driver Arrived', value: arrivedStep },
+      { key: 'started', label: 'Trip Started', value: startedStep },
+      { key: 'completed', label: 'Trip Completed', value: totalCompleted },
+    ];
     return {
       demo: true,
       empty: false,
@@ -3096,47 +3354,29 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       lastUpdated: new Date().toISOString(),
       kpis: {
         business: [
-          mk('grossBookings', 'Gross Bookings', 148420, 'currency', 'revenue'),
-          mk('netRevenue', 'Net Revenue', 21480, 'currency', 'revenue'),
-          mk('completed', 'Completed Rides', 4820, 'count', 'rides:completed'),
-          mk('requests', 'Total Ride Requests', 5610, 'count', 'rides'),
-          mk('avgFare', 'Average Fare', 30.8, 'currency', 'revenue'),
-          mk('revPerRide', 'Revenue per Ride', 4.46, 'currency', 'revenue'),
-          mk('commission', 'Platform Commission', 22810, 'currency', 'revenue'),
-          mk('refunds', 'Refund Amount', 1330, 'currency', 'payments'),
+          mk('grossBookings', 'Gross Bookings', totalGmv, 'currency', 'revenue'),
+          mk('netRevenue', 'Net Revenue', totalNet, 'currency', 'revenue'),
+          mk('completed', 'Completed Rides', totalCompleted, 'count', 'rides:completed'),
+          mk('requests', 'Total Ride Requests', totalRides, 'count', 'rides'),
+          mk('avgFare', 'Average Fare', avgFare, 'currency', 'revenue'),
+          mk('revPerRide', 'Revenue per Ride', revPerRide, 'currency', 'revenue'),
+          mk('commission', 'Platform Commission', commission, 'currency', 'revenue'),
+          mk('refunds', 'Refund Amount', refunds, 'currency', 'payments'),
         ],
         growth: [
-          mk('passengers', 'Total Passengers', 12840, 'count', 'passengers'),
-          mk('newPax', 'New Passengers', 640, 'count', 'passengers'),
-          mk('activePax', 'Active Passengers', 3920, 'count', 'passengers'),
-          mk(
-            'returningPax',
-            'Returning Passengers',
-            2710,
-            'count',
-            'passengers',
-          ),
-          mk('drivers', 'Total Drivers', 860, 'count', 'drivers'),
-          mk('activeDrv', 'Active Drivers', 310, 'count', 'drivers'),
-          mk('newDrv', 'New Drivers', 28, 'count', 'drivers'),
+          mk('passengers', 'Total Passengers', Math.round(12840 * filterScale), 'count', 'passengers'),
+          mk('newPax', 'New Passengers', Math.max(1, Math.round(totalRides * 0.12)), 'count', 'passengers'),
+          mk('activePax', 'Active Passengers', Math.max(1, Math.round(totalRides * 0.68)), 'count', 'passengers'),
+          mk('returningPax', 'Returning Passengers', Math.max(1, Math.round(totalRides * 0.45)), 'count', 'passengers'),
+          mk('drivers', 'Total Drivers', Math.round(860 * filterScale), 'count', 'drivers'),
+          mk('activeDrv', 'Active Drivers', Math.max(1, Math.round(totalRides * 0.08)), 'count', 'drivers'),
+          mk('newDrv', 'New Drivers', Math.max(1, Math.round(buckets.length * 1.4 * filterScale)), 'count', 'drivers'),
         ],
         operations: [
-          mk('completion', 'Ride Completion Rate', 85.9, 'percent', 'funnel'),
-          mk('acceptance', 'Acceptance Rate', 91.2, 'percent', 'drivers'),
-          mk(
-            'drvCancel',
-            'Driver Cancellation Rate',
-            4.1,
-            'percent',
-            'cancellations',
-          ),
-          mk(
-            'paxCancel',
-            'Passenger Cancellation Rate',
-            8.8,
-            'percent',
-            'cancellations',
-          ),
+          mk('completion', 'Ride Completion Rate', reqStep ? round1((totalCompleted / reqStep) * 100) : 0, 'percent', 'funnel'),
+          mk('acceptance', 'Acceptance Rate', round1(91.2 * (filterScale * 0.08 + 0.92)), 'percent', 'drivers'),
+          mk('drvCancel', 'Driver Cancellation Rate', 4.1, 'percent', 'cancellations'),
+          mk('paxCancel', 'Passenger Cancellation Rate', 8.8, 'percent', 'cancellations'),
           mk('eta', 'Average ETA', 6.4, 'duration', 'operations'),
           mk('pickup', 'Average Pickup Time', 3.1, 'duration', 'operations'),
           mk('duration', 'Average Trip Duration', 22.4, 'duration', 'rides'),
@@ -3145,28 +3385,18 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       },
       trend,
       funnel: {
-        steps: [
-          { key: 'requested', label: 'Ride Requested', value: 5610 },
-          { key: 'search', label: 'Driver Search', value: 5400 },
-          { key: 'accepted', label: 'Driver Accepted', value: 5120 },
-          { key: 'arrived', label: 'Driver Arrived', value: 4980 },
-          { key: 'started', label: 'Trip Started', value: 4900 },
-          { key: 'completed', label: 'Trip Completed', value: 4820 },
-        ],
-        edges: funnelEdges([
-          { key: 'requested', label: 'Ride Requested', value: 5610 },
-          { key: 'search', label: 'Driver Search', value: 5400 },
-          { key: 'accepted', label: 'Driver Accepted', value: 5120 },
-          { key: 'arrived', label: 'Driver Arrived', value: 4980 },
-          { key: 'started', label: 'Trip Started', value: 4900 },
-          { key: 'completed', label: 'Trip Completed', value: 4820 },
-        ]),
+        steps: funnelSteps,
+        edges: funnelEdges(funnelSteps),
       },
       insights: [
-        {
-          severity: 'positive',
-          text: 'Ride demand increased 12.8% compared with the previous period.',
-        },
+        ...(prevMult !== null
+          ? [
+              {
+                severity: 'positive' as const,
+                text: `Demo ride demand (${totalRides} requests) ${q.compare === 'year' ? 'vs prior year' : 'vs previous period'}.`,
+              },
+            ]
+          : []),
         {
           severity: 'warning',
           text: 'Downtown cancellation rate is above the platform average.',
@@ -3177,16 +3407,16 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         },
       ],
       live: {
-        onlineDrivers: 42,
-        availableDrivers: 18,
-        driversOnTrip: 24,
-        activeTrips: 24,
-        passengersSearching: 6,
-        unmatchedRequests: 3,
+        onlineDrivers: Math.max(1, Math.round(42 * filterScale)),
+        availableDrivers: Math.max(0, Math.round(18 * filterScale)),
+        driversOnTrip: Math.max(1, Math.round(24 * filterScale)),
+        activeTrips: Math.max(1, Math.round(24 * filterScale)),
+        passengersSearching: Math.max(0, Math.round(6 * filterScale)),
+        unmatchedRequests: Math.max(0, Math.round(3 * filterScale)),
         demandSupplyRatio: 1.4,
         shortage: false,
-        todayRevenue: 4820,
-        todayCompleted: 186,
+        todayRevenue: round2(4820 * filterScale),
+        todayCompleted: Math.max(1, Math.round(186 * filterScale)),
         todayCancellationRate: 7.2,
       },
       definitions: METRIC_DEFINITIONS,
@@ -3239,6 +3469,23 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       };
     }
     return { ...base, ...overview, byHour: hours, kpis: overview.kpis };
+  }
+}
+
+function sqlBucketFormat(groupBy: GroupBy): {
+  trunc: string;
+  fmt: string;
+} {
+  switch (groupBy) {
+    case 'hour':
+      return { trunc: 'hour', fmt: 'YYYY-MM-DD"T"HH24' };
+    case 'week':
+      return { trunc: 'week', fmt: 'YYYY-MM-DD' };
+    case 'month':
+      return { trunc: 'month', fmt: 'YYYY-MM' };
+    case 'day':
+    default:
+      return { trunc: 'day', fmt: 'YYYY-MM-DD' };
   }
 }
 

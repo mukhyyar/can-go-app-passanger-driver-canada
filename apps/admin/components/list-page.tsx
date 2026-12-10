@@ -4,12 +4,50 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '../lib/api';
 import { Chip, statusTone, when } from './ui';
-import { DataGrid } from './data-grid';
+import { DataGrid, type DataGridBulkHelpers } from './data-grid';
 import type { GridColumn } from '../lib/grid';
 import { deep } from '../lib/grid';
 
-export type { GridColumn };
+export type { GridColumn, DataGridBulkHelpers };
 export { deep };
+
+export async function runBulkWatchlist(
+  userIds: string[],
+  reason: string,
+): Promise<{ ok: number; failed: number }> {
+  const unique = [...new Set(userIds.filter(Boolean))];
+  let ok = 0;
+  let failed = 0;
+  for (const id of unique) {
+    try {
+      await api(`/admin/watchlist/${id}`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+      ok += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  return { ok, failed };
+}
+
+export async function runBulkSuspend(
+  userIds: string[],
+  isSuspended: boolean,
+  reason: string,
+): Promise<void> {
+  const unique = [...new Set(userIds.filter(Boolean))];
+  if (!unique.length) return;
+  await api('/admin/users/bulk-suspend', {
+    method: 'POST',
+    body: JSON.stringify({
+      userIds: unique,
+      isSuspended,
+      reason,
+    }),
+  });
+}
 
 export function ListPage({
   title,
@@ -19,6 +57,7 @@ export function ListPage({
   hrefFor,
   toolbar,
   selectable,
+  bulkActions,
 }: {
   title: string;
   subtitle?: string;
@@ -27,6 +66,10 @@ export function ListPage({
   hrefFor?: (row: Record<string, unknown>) => string;
   toolbar?: ReactNode;
   selectable?: boolean;
+  bulkActions?: (
+    selectedRows: Record<string, unknown>[],
+    helpers: DataGridBulkHelpers,
+  ) => ReactNode;
 }) {
   const router = useRouter();
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
@@ -63,6 +106,7 @@ export function ListPage({
         onRefresh={load}
         toolbar={toolbar}
         selectable={selectable}
+        bulkActions={bulkActions}
         onRowClick={hrefFor ? (row) => router.push(hrefFor(row)) : undefined}
       />
     </div>

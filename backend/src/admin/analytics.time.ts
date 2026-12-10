@@ -295,6 +295,66 @@ export function iterateDays(
   return days;
 }
 
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+export function iterateBuckets(
+  start: Date,
+  end: Date,
+  timeZone: string,
+  groupBy: 'hour' | 'day' | 'week' | 'month',
+): string[] {
+  if (groupBy === 'day') {
+    return iterateDays(start, end, timeZone);
+  }
+  const endIncl = new Date(Math.max(start.getTime(), end.getTime() - 1));
+  if (groupBy === 'month') {
+    const sp = zonedParts(start, timeZone);
+    const ep = zonedParts(endIncl, timeZone);
+    const out: string[] = [];
+    let y = sp.y;
+    let m = sp.m;
+    while ((y < ep.y || (y === ep.y && m <= ep.m)) && out.length < 120) {
+      out.push(`${y}-${pad2(m)}`);
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+    }
+    return out;
+  }
+  if (groupBy === 'week') {
+    const startDay = startOfZonedDay(start, timeZone);
+    let cursor = addZonedDays(
+      startDay,
+      -weekdayIndex(startDay, timeZone),
+      timeZone,
+    );
+    const endDay = startOfZonedDay(endIncl, timeZone);
+    const out: string[] = [];
+    while (cursor.getTime() <= endDay.getTime() && out.length < 200) {
+      out.push(isoDay(cursor, timeZone));
+      cursor = addZonedDays(cursor, 7, timeZone);
+    }
+    return out;
+  }
+  // groupBy === 'hour'
+  const sp = zonedParts(start, timeZone);
+  let cursorMs = fromZoned(sp.y, sp.m, sp.d, sp.h, 0, timeZone).getTime();
+  const seen = new Set<string>();
+  const out: string[] = [];
+  while (cursorMs < end.getTime() && out.length < 744) {
+    const p = zonedParts(new Date(cursorMs), timeZone);
+    const key = `${p.y}-${pad2(p.m)}-${pad2(p.d)}T${pad2(p.h)}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(key);
+    }
+    cursorMs += 3600_000;
+  }
+  return out;
+}
+
 export function pgTz(tz: string): string {
   return tz.replace(/'/g, '');
 }

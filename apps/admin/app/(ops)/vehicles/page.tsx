@@ -1,11 +1,20 @@
 'use client';
 import { useState } from 'react';
-import { ListPage } from '../../../components/list-page';
-import { api } from '../../../lib/api';
+import {
+  ListPage,
+  type DataGridBulkHelpers,
+} from '../../../components/list-page';
+import { useToast } from '../../../components/toast';
+import { api, hasPermission } from '../../../lib/api';
+import { useAuth } from '../../../lib/auth';
 
 export default function Page() {
+  const { me } = useAuth();
+  const toast = useToast();
   const [refreshKey, setRefreshKey] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const canApprove = hasPermission(me?.permissions, 'kyc.approve');
 
   async function approveVehicle(id: string) {
     setBusyId(id);
@@ -17,10 +26,44 @@ export default function Page() {
           inspectionStatus: 'APPROVED',
         }),
       });
+      toast.push('Vehicle approved');
       setRefreshKey((k) => k + 1);
+    } catch (e) {
+      toast.push(e instanceof Error ? e.message : String(e), 'bad');
     } finally {
       setBusyId(null);
     }
+  }
+
+  async function bulkPatchVehicles(
+    rows: Record<string, unknown>[],
+    patch: { approvalStatus?: string; inspectionStatus?: string; isActive?: boolean },
+    label: string,
+    helpers: DataGridBulkHelpers,
+  ) {
+    const ids = rows.map((r) => String(r.id ?? '')).filter(Boolean);
+    if (!ids.length) return;
+    setBulkBusy(true);
+    let ok = 0;
+    let failed = 0;
+    for (const id of ids) {
+      try {
+        await api(`/admin/vehicles/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(patch),
+        });
+        ok += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setBulkBusy(false);
+    toast.push(
+      failed ? `${label}: ${ok} updated, ${failed} failed` : `${label}: ${ok} vehicle(s) updated`,
+      failed ? 'bad' : 'ok',
+    );
+    helpers.clearSelection();
+    helpers.refresh();
   }
 
   return (
@@ -28,6 +71,63 @@ export default function Page() {
       key={refreshKey}
       title="Vehicles"
       path="/admin/vehicles"
+      bulkActions={(selectedRows, helpers) =>
+        canApprove ? (
+          <>
+            <button
+              type="button"
+              className="btn sm"
+              disabled={bulkBusy}
+              onClick={() =>
+                void bulkPatchVehicles(
+                  selectedRows,
+                  { approvalStatus: 'APPROVED', inspectionStatus: 'APPROVED' },
+                  'Approved',
+                  helpers,
+                )
+              }
+            >
+              Approve
+            </button>
+            <button
+              type="button"
+              className="btn danger sm"
+              disabled={bulkBusy}
+              onClick={() => {
+                if (!window.confirm(`Reject ${selectedRows.length} selected vehicle(s)?`)) return;
+                void bulkPatchVehicles(
+                  selectedRows,
+                  { approvalStatus: 'REJECTED', inspectionStatus: 'REJECTED' },
+                  'Rejected',
+                  helpers,
+                );
+              }}
+            >
+              Reject
+            </button>
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={bulkBusy}
+              onClick={() =>
+                void bulkPatchVehicles(selectedRows, { isActive: true }, 'Activated', helpers)
+              }
+            >
+              Activate
+            </button>
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={bulkBusy}
+              onClick={() =>
+                void bulkPatchVehicles(selectedRows, { isActive: false }, 'Deactivated', helpers)
+              }
+            >
+              Deactivate
+            </button>
+          </>
+        ) : null
+      }
       columns={[
         { key: 'plate', label: 'Plate' },
         { key: 'make', label: 'Make', render: (r) => String((r as { make?: string })?.make ?? '—') },

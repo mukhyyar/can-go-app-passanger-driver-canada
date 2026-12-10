@@ -23,6 +23,8 @@ export type AnalyticsQuery = {
   groupBy: GroupBy;
   demo: boolean;
   forecastHorizon: number;
+  _driverIds?: string[];
+  _passengerIds?: string[];
 };
 
 export const ACTIVE_TRIP: RideStatus[] = [
@@ -125,6 +127,12 @@ export function rideWhere(
   if (q.paymentMethod) {
     where.payments = { some: { provider: q.paymentMethod } };
   }
+  if (q._driverIds !== undefined) {
+    where.assignedDriverId = { in: q._driverIds };
+  }
+  if (q._passengerIds !== undefined) {
+    where.passengerId = { in: q._passengerIds };
+  }
   return where;
 }
 
@@ -151,6 +159,20 @@ export function rideFilterSql(q: AnalyticsQuery): Prisma.Sql {
   if (q.paymentMethod) {
     parts.push(
       Prisma.sql`EXISTS (SELECT 1 FROM "Payment" pmt WHERE pmt."rideId" = r.id AND pmt.provider = ${q.paymentMethod})`,
+    );
+  }
+  if (q._driverIds !== undefined) {
+    parts.push(
+      q._driverIds.length === 0
+        ? Prisma.sql`FALSE`
+        : Prisma.sql`r."assignedDriverId" = ANY(${q._driverIds}::text[])`,
+    );
+  }
+  if (q._passengerIds !== undefined) {
+    parts.push(
+      q._passengerIds.length === 0
+        ? Prisma.sql`FALSE`
+        : Prisma.sql`r."passengerId" = ANY(${q._passengerIds}::text[])`,
     );
   }
   if (!parts.length) return Prisma.sql`TRUE`;

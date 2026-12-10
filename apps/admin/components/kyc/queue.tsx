@@ -99,7 +99,8 @@ export function KycQueue() {
   }
 
   function exportCsv() {
-    downloadText(`kyc-queue-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(rows));
+    const subset = selected.size ? rows.filter((r) => selected.has(r.id)) : rows;
+    downloadText(`kyc-queue-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(subset));
   }
 
   function saveView() {
@@ -432,6 +433,32 @@ export function KycQueue() {
           </div>
         </div>
       </div>
+
+      {selected.size > 0 && (
+        <div className="users-bulk-bar" role="region" aria-label="Bulk actions">
+          <strong>{selected.size} selected</strong>
+          {canReview && (
+            <button
+              type="button"
+              className="btn sm"
+              disabled={busy}
+              onClick={() => void assign([...selected])}
+            >
+              Assign to me
+            </button>
+          )}
+          <button type="button" className="btn ghost sm" onClick={exportCsv}>
+            Export CSV
+          </button>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => setSelected(new Set())}
+          >
+            Clear
+          </button>
+        </div>
+      )}
     </div>
   );
 }

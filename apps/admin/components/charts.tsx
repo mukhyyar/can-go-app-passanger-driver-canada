@@ -34,19 +34,24 @@ export function AreaChart({
   bLabel?: string;
 }) {
   const gid = useId().replace(/:/g, '');
+  if (!a.length && !b.length) {
+    return <p className="muted">No data for this period.</p>;
+  }
   const w = 640;
   const h = 240;
   const pad = 36;
   const max = Math.max(1, ...a, ...b);
-  const n = Math.max(a.length, 2);
-  const xAt = (i: number) => pad + (i * (w - pad * 2)) / Math.max(n - 1, 1);
+  const n = a.length;
+  const xAt = (i: number) =>
+    n <= 1 ? w / 2 : pad + (i * (w - pad * 2)) / (n - 1);
   const yAt = (v: number) => h - pad - (v / max) * (h - pad * 2);
   const pts = (vals: number[]) => vals.map((v, i) => `${xAt(i)},${yAt(v)}`).join(' ');
   const area = (vals: number[]) => {
-    if (!vals.length) return '';
+    if (vals.length < 2) return '';
     return `${xAt(0)},${h - pad} ${pts(vals)} ${xAt(vals.length - 1)},${h - pad}`;
   };
   const grid = [0.25, 0.5, 0.75, 1];
+  const showPoints = n > 0 && n <= 31;
   return (
     <div>
       <svg className="svg-chart" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
@@ -71,16 +76,62 @@ export function AreaChart({
             strokeWidth="1"
           />
         ))}
-        <polygon points={area(a)} fill={`url(#fillA-${gid})`} />
-        <polygon points={area(b)} fill={`url(#fillB-${gid})`} />
-        <polyline points={pts(a)} fill="none" stroke="#e50000" strokeWidth="2.6" strokeLinejoin="round" />
-        <polyline points={pts(b)} fill="none" stroke="#2ea44f" strokeWidth="2.6" strokeLinejoin="round" />
+        {n === 1 ? (
+          <>
+            <line
+              x1={pad}
+              x2={w - pad}
+              y1={yAt(a[0] ?? 0)}
+              y2={yAt(a[0] ?? 0)}
+              stroke="#e50000"
+              strokeWidth="1.5"
+              strokeDasharray="4 4"
+              opacity={0.45}
+            />
+            {bLabel ? (
+              <line
+                x1={pad}
+                x2={w - pad}
+                y1={yAt(b[0] ?? 0)}
+                y2={yAt(b[0] ?? 0)}
+                stroke="#2ea44f"
+                strokeWidth="1.5"
+                strokeDasharray="4 4"
+                opacity={0.45}
+              />
+            ) : null}
+          </>
+        ) : (
+          <>
+            <polygon points={area(a)} fill={`url(#fillA-${gid})`} />
+            {bLabel ? <polygon points={area(b)} fill={`url(#fillB-${gid})`} /> : null}
+            <polyline points={pts(a)} fill="none" stroke="#e50000" strokeWidth="2.6" strokeLinejoin="round" />
+            {bLabel ? (
+              <polyline points={pts(b)} fill="none" stroke="#2ea44f" strokeWidth="2.6" strokeLinejoin="round" />
+            ) : null}
+          </>
+        )}
+        {showPoints &&
+          a.map((v, i) => (
+            <circle key={`a-${i}`} cx={xAt(i)} cy={yAt(v)} r={n === 1 ? 5 : 3} fill="#e50000">
+              <title>{`${labels[i] ?? ''}: ${aLabel} ${v}`}</title>
+            </circle>
+          ))}
+        {showPoints &&
+          bLabel &&
+          b.map((v, i) => (
+            <circle key={`b-${i}`} cx={xAt(i)} cy={yAt(v)} r={n === 1 ? 5 : 3} fill="#2ea44f">
+              <title>{`${labels[i] ?? ''}: ${bLabel} ${v}`}</title>
+            </circle>
+          ))}
       </svg>
       <div className="chart-legend">
         <span style={{ color: '#e50000' }}>● {aLabel}</span>
-        <span style={{ color: '#2ea44f' }}>● {bLabel}</span>
+        {bLabel ? <span style={{ color: '#2ea44f' }}>● {bLabel}</span> : null}
         <span>
-          {labels[0]} → {labels[labels.length - 1]}
+          {labels.length <= 1
+            ? `${labels[0] ?? ''} (1 bucket)`
+            : `${labels[0]} → ${labels[labels.length - 1]} (${labels.length} buckets)`}
         </span>
       </div>
     </div>

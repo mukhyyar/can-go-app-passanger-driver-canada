@@ -80,6 +80,101 @@ function fallbackCoord(
   };
 }
 
+export type ReportKind = 'rides' | 'finance' | 'drivers' | 'users';
+export type ReportFieldDef = { key: string; label: string };
+export type ReportDatasetMeta = {
+  kind: ReportKind;
+  label: string;
+  description: string;
+  fields: ReportFieldDef[];
+};
+
+const REPORT_DATASETS: readonly ReportDatasetMeta[] = [
+  {
+    kind: 'rides',
+    label: 'Ride Reports',
+    description: 'Booked, active, completed, and cancelled rides',
+    fields: [
+      { key: 'id', label: 'Ride ID' },
+      { key: 'publicCode', label: 'Public Code' },
+      { key: 'status', label: 'Status' },
+      { key: 'serviceType', label: 'Service Type' },
+      { key: 'from', label: 'Pickup Location' },
+      { key: 'to', label: 'Drop-off Location' },
+      { key: 'pickupAt', label: 'Pickup Time' },
+      { key: 'currency', label: 'Currency' },
+      { key: 'adults', label: 'Adults' },
+      { key: 'isRoundTrip', label: 'Round Trip' },
+      { key: 'promoCode', label: 'Promo Code' },
+      { key: 'createdAt', label: 'Created At' },
+    ],
+  },
+  {
+    kind: 'finance',
+    label: 'Financial Reports',
+    description: 'Payments, fares, and payment gateway records',
+    fields: [
+      { key: 'id', label: 'Payment ID' },
+      { key: 'rideId', label: 'Ride ID' },
+      { key: 'rideCode', label: 'Ride Code' },
+      { key: 'amount', label: 'Amount' },
+      { key: 'currency', label: 'Currency' },
+      { key: 'status', label: 'Status' },
+      { key: 'provider', label: 'Provider' },
+      { key: 'paymentMode', label: 'Payment Mode' },
+      { key: 'paymentMethod', label: 'Payment Method' },
+      { key: 'providerRef', label: 'Provider Ref' },
+      { key: 'createdAt', label: 'Created At' },
+    ],
+  },
+  {
+    kind: 'drivers',
+    label: 'Driver Reports',
+    description: 'Driver profiles, KYC status, activation, and Stripe status',
+    fields: [
+      { key: 'id', label: 'Driver Profile ID' },
+      { key: 'userId', label: 'User ID' },
+      { key: 'fullName', label: 'Full Name' },
+      { key: 'email', label: 'Email' },
+      { key: 'phone', label: 'Phone' },
+      { key: 'approvalStatus', label: 'KYC Status' },
+      { key: 'isActivated', label: 'Activated' },
+      { key: 'drivingEnabled', label: 'Driving Enabled' },
+      { key: 'suspended', label: 'Suspended' },
+      { key: 'city', label: 'City' },
+      { key: 'province', label: 'Province' },
+      { key: 'stripeAccountStatus', label: 'Stripe Status' },
+      { key: 'createdAt', label: 'Created At' },
+    ],
+  },
+  {
+    kind: 'users',
+    label: 'User Reports',
+    description: 'Registered user accounts, roles, verification, and suspension status',
+    fields: [
+      { key: 'id', label: 'User ID' },
+      { key: 'name', label: 'Full Name' },
+      { key: 'email', label: 'Email' },
+      { key: 'phone', label: 'Phone' },
+      { key: 'phoneVerified', label: 'Phone Verified' },
+      { key: 'role', label: 'Role' },
+      { key: 'suspended', label: 'Suspended' },
+      { key: 'createdAt', label: 'Created At' },
+    ],
+  },
+];
+
+function parseDateBound(raw: string, bound: 'start' | 'end'): Date {
+  const trimmed = raw.trim();
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? new Date(`${trimmed}T${bound === 'start' ? '00:00:00.000' : '23:59:59.999'}Z`)
+    : new Date(trimmed);
+  if (Number.isNaN(d.getTime())) {
+    throw new BadRequestException(`Invalid ${bound === 'start' ? 'from' : 'to'} date`);
+  }
+  return d;
+}
+
 @Injectable()
 export class AdminOpsService {
   constructor(
@@ -5029,9 +5124,66 @@ export class AdminOpsService {
     };
   }
 
-  async csvReport(kind: string) {
-    if (kind === 'rides') {
+  getReportSchema() {
+    return { datasets: REPORT_DATASETS };
+  }
+
+  async csvReport(
+    kind: string,
+    opts?: { fields?: string; from?: string; to?: string },
+  ) {
+    const dataset = REPORT_DATASETS.find((d) => d.kind === kind);
+    if (!dataset) {
+      throw new BadRequestException(`Unsupported report kind: ${kind}`);
+    }
+
+    const allowedKeys = new Set(dataset.fields.map((f) => f.key));
+    let selectedKeys: string[];
+    if (opts?.fields !== undefined) {
+      const seen = new Set<string>();
+      selectedKeys = [];
+      for (const rawKey of opts.fields.split(',')) {
+        const key = rawKey.trim();
+        if (!key) continue;
+        if (!allowedKeys.has(key)) {
+          throw new BadRequestException(`Unknown report field: ${key}`);
+        }
+        if (!seen.has(key)) {
+          seen.add(key);
+          selectedKeys.push(key);
+        }
+      }
+      if (selectedKeys.length === 0) {
+        throw new BadRequestException('Select at least one field to export');
+      }
+    } else {
+      selectedKeys = dataset.fields.map((f) => f.key);
+    }
+
+    const fromDate = opts?.from?.trim()
+      ? parseDateBound(opts.from, 'start')
+      : undefined;
+    const toDate = opts?.to?.trim()
+      ? parseDateBound(opts.to, 'end')
+      : undefined;
+    if (fromDate && toDate && fromDate > toDate) {
+      throw new BadRequestException(
+        '"from" date must be before or equal to "to" date',
+      );
+    }
+    const createdAtFilter =
+      fromDate || toDate
+        ? {
+            ...(fromDate ? { gte: fromDate } : {}),
+            ...(toDate ? { lte: toDate } : {}),
+          }
+        : undefined;
+
+    let mappedRows: Record<string, string>[] = [];
+
+    if (dataset.kind === 'rides') {
       const rows = await this.prisma.ride.findMany({
+        where: createdAtFilter ? { createdAt: createdAtFilter } : undefined,
         take: 500,
         orderBy: { createdAt: 'desc' },
         select: {
@@ -5040,70 +5192,132 @@ export class AdminOpsService {
           serviceType: true,
           fromLabel: true,
           toLabel: true,
+          pickupAt: true,
           currency: true,
+          adults: true,
+          isRoundTrip: true,
+          promoCode: true,
           createdAt: true,
         },
       });
-      return toCsv(
-        [
-          'id',
-          'publicCode',
-          'status',
-          'serviceType',
-          'from',
-          'to',
-          'createdAt',
-        ],
-        rows.map((r) => [
-          r.id,
-          ridePublicCode(r.id),
-          r.status,
-          r.serviceType,
-          r.fromLabel,
-          r.toLabel ?? '',
-          r.createdAt.toISOString(),
-        ]),
-      );
-    }
-    if (kind === 'users') {
-      const rows = await this.prisma.user.findMany({
+      mappedRows = rows.map((r) => ({
+        id: r.id,
+        publicCode: ridePublicCode(r.id),
+        status: r.status,
+        serviceType: r.serviceType,
+        from: r.fromLabel,
+        to: r.toLabel ?? '',
+        pickupAt: r.pickupAt.toISOString(),
+        currency: r.currency,
+        adults: String(r.adults),
+        isRoundTrip: String(r.isRoundTrip),
+        promoCode: r.promoCode ?? '',
+        createdAt: r.createdAt.toISOString(),
+      }));
+    } else if (dataset.kind === 'finance') {
+      const pays = await this.prisma.payment.findMany({
+        where: createdAtFilter ? { createdAt: createdAtFilter } : undefined,
         take: 500,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          rideId: true,
+          amount: true,
+          currency: true,
+          status: true,
+          provider: true,
+          paymentMode: true,
+          paymentMethod: true,
+          providerRef: true,
+          createdAt: true,
+        },
+      });
+      mappedRows = pays.map((p) => ({
+        id: p.id,
+        rideId: p.rideId,
+        rideCode: ridePublicCode(p.rideId),
+        amount: String(p.amount),
+        currency: p.currency,
+        status: p.status,
+        provider: p.provider,
+        paymentMode: p.paymentMode,
+        paymentMethod: p.paymentMethod ?? '',
+        providerRef: p.providerRef ?? '',
+        createdAt: p.createdAt.toISOString(),
+      }));
+    } else if (dataset.kind === 'drivers') {
+      const drivers = await this.prisma.driverProfile.findMany({
+        where: createdAtFilter ? { createdAt: createdAtFilter } : undefined,
+        take: 500,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          userId: true,
+          fullName: true,
+          approvalStatus: true,
+          isActivated: true,
+          drivingEnabled: true,
+          city: true,
+          province: true,
+          stripeAccountStatus: true,
+          createdAt: true,
+          user: {
+            select: {
+              email: true,
+              phoneE164: true,
+              isSuspended: true,
+            },
+          },
+        },
+      });
+      mappedRows = drivers.map((d) => ({
+        id: d.id,
+        userId: d.userId,
+        fullName: d.fullName,
+        email: d.user?.email ?? '',
+        phone: d.user?.phoneE164 ?? '',
+        approvalStatus: d.approvalStatus,
+        isActivated: String(d.isActivated),
+        drivingEnabled: String(d.drivingEnabled),
+        suspended: String(d.user?.isSuspended ?? false),
+        city: d.city,
+        province: d.province,
+        stripeAccountStatus: d.stripeAccountStatus ?? '',
+        createdAt: d.createdAt.toISOString(),
+      }));
+    } else {
+      const rows = await this.prisma.user.findMany({
+        where: createdAtFilter ? { createdAt: createdAtFilter } : undefined,
+        take: 500,
+        orderBy: { createdAt: 'desc' },
         select: {
           id: true,
           email: true,
           phoneE164: true,
+          phoneVerifiedAt: true,
           role: true,
           isSuspended: true,
           createdAt: true,
+          passengerProfile: { select: { fullName: true } },
+          driverProfile: { select: { fullName: true } },
         },
       });
-      return toCsv(
-        ['id', 'email', 'phone', 'role', 'suspended', 'createdAt'],
-        rows.map((r) => [
-          r.id,
-          r.email ?? '',
-          r.phoneE164 ?? '',
-          r.role,
-          String(r.isSuspended),
-          r.createdAt.toISOString(),
-        ]),
-      );
+      mappedRows = rows.map((u) => ({
+        id: u.id,
+        name:
+          u.driverProfile?.fullName || u.passengerProfile?.fullName || '',
+        email: u.email ?? '',
+        phone: u.phoneE164 ?? '',
+        phoneVerified: String(Boolean(u.phoneVerifiedAt)),
+        role: u.role,
+        suspended: String(u.isSuspended),
+        createdAt: u.createdAt.toISOString(),
+      }));
     }
-    const pays = await this.prisma.payment.findMany({
-      take: 500,
-      orderBy: { createdAt: 'desc' },
-    });
+
     return toCsv(
-      ['id', 'rideId', 'amount', 'currency', 'status', 'provider', 'createdAt'],
-      pays.map((p) => [
-        p.id,
-        p.rideId,
-        String(p.amount),
-        p.currency,
-        p.status,
-        p.provider,
-        p.createdAt.toISOString(),
-      ]),
+      selectedKeys,
+      mappedRows.map((row) => selectedKeys.map((k) => row[k] ?? '')),
     );
   }
 

@@ -25,6 +25,12 @@ import {
 type Density = 'compact' | 'cozy' | 'comfortable';
 type Menu = { kind: 'filter' | 'cols' | 'density'; key?: string } | null;
 
+export type DataGridBulkHelpers = {
+  clearSelection: () => void;
+  refresh: () => void;
+  exportSelectedCsv: () => void;
+};
+
 const PAGE_SIZES = [10, 25, 50, 100, 0] as const;
 
 type Prefs = {
@@ -66,6 +72,7 @@ export function DataGrid({
   maxHeight,
   selectable = true,
   emptyText = 'No rows',
+  bulkActions,
 }: {
   rows: Record<string, unknown>[];
   columns: GridColumn[];
@@ -79,6 +86,10 @@ export function DataGrid({
   maxHeight?: number | string;
   selectable?: boolean;
   emptyText?: string;
+  bulkActions?: (
+    selectedRows: Record<string, unknown>[],
+    helpers: DataGridBulkHelpers,
+  ) => ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState('');
@@ -156,6 +167,15 @@ export function DataGrid({
   }, [search, filters, pageSize, rows]);
 
   useEffect(() => {
+    setSelected((cur) => {
+      if (cur.size === 0) return cur;
+      const valid = new Set(rows.map((r, i) => rowId(r, i)));
+      const next = new Set([...cur].filter((id) => valid.has(id)));
+      return next.size === cur.size ? cur : next;
+    });
+  }, [rows, rowId]);
+
+  useEffect(() => {
     if (!prefsReady) return;
     savePrefs(persistKey, {
       density,
@@ -198,7 +218,11 @@ export function DataGrid({
 
   const allPageSelected =
     pageRows.length > 0 && pageRows.every((r, i) => selected.has(rowId(r, i)));
-  const someSelected = selected.size > 0;
+  const selectedRows = useMemo(
+    () => filtered.filter((r, i) => selected.has(rowId(r, i))),
+    [filtered, selected, rowId],
+  );
+  const someSelected = selectedRows.length > 0;
 
   function toggleSort(key: string, shift: boolean) {
     setSorts((cur) => {
@@ -289,7 +313,7 @@ export function DataGrid({
         <div className="row dg-tools">
           {toolbar}
           <span className="chip">{filtered.length.toLocaleString()} / {rows.length.toLocaleString()}</span>
-          {someSelected && <span className="chip info">{selected.size} selected</span>}
+          {someSelected && <span className="chip info">{selectedRows.length} selected</span>}
           <button
             type="button"
             className={`btn ghost sm ${showFilterRow ? 'on' : ''}`}
@@ -587,6 +611,27 @@ export function DataGrid({
           <button type="button" className="btn ghost sm" disabled={pageSafe >= totalPages - 1} onClick={() => setPage(totalPages - 1)}>»</button>
         </div>
       </div>
+
+      {selectable && someSelected && (
+        <div className="users-bulk-bar" role="region" aria-label="Bulk actions">
+          <strong>{selectedRows.length} selected</strong>
+          {bulkActions?.(selectedRows, {
+            clearSelection: () => setSelected(new Set()),
+            refresh: () => onRefresh?.(),
+            exportSelectedCsv: exportCsv,
+          })}
+          <button type="button" className="btn ghost sm" onClick={exportCsv}>
+            Export CSV
+          </button>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => setSelected(new Set())}
+          >
+            Clear
+          </button>
+        </div>
+      )}
     </div>
   );
 }

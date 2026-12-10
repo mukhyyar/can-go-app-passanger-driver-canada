@@ -1095,10 +1095,21 @@ export class AdminOpsController {
     return this.rbac.assignUserRole(id, dto.adminRoleId);
   }
 
+  @Get('reports/schema')
+  @RequirePermission('reports.export')
+  reportSchema() {
+    return this.ops.getReportSchema();
+  }
+
   @Get('reports/:kind')
   @RequirePermission('reports.export')
   @Header('Content-Type', 'text/csv')
-  report(@Param('kind') kind: string) {
-    return this.ops.csvReport(kind);
+  report(
+    @Param('kind') kind: string,
+    @Query('fields') fields?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.ops.csvReport(kind, { fields, from, to });
   }
 }

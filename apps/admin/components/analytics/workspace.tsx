@@ -135,6 +135,8 @@ export function AnalyticsWorkspace() {
   const demo = Boolean((data as Overview | null)?.demo);
   const empty = Boolean((data as Overview | null)?.empty);
   const rangeLabel = String((data as Overview | null)?.range?.compareLabel ?? (data as Overview | null)?.range?.label ?? '');
+  const compare = (params.get('compare') === 'year' ? 'year' : params.get('compare') === 'none' ? 'none' : 'period') as 'period' | 'year' | 'none';
+  const groupBy = params.get('groupBy') ?? 'day';
 
   return (
     <div className="analytics-page">
@@ -290,6 +292,8 @@ export function AnalyticsWorkspace() {
           data={data as Overview}
           live={live}
           currency={currency}
+          compare={compare}
+          groupBy={groupBy}
           onDrill={(k, title) => setDrill({ metric: k, title })}
           onZone={(zone) => setParam({ zone, tab: 'geography' })}
         />
@@ -299,6 +303,8 @@ export function AnalyticsWorkspace() {
           tab={tab}
           data={data}
           currency={currency}
+          compare={compare}
+          groupBy={groupBy}
           onDrill={(k, title) => setDrill({ metric: k, title })}
           onZone={(zone) => setParam({ zone, tab: 'overview' })}
           qs={qs}
@@ -359,24 +365,32 @@ function Select({
 function Kpi({
   card,
   currency,
+  compare,
   onClick,
 }: {
   card: KpiCard;
   currency: string;
+  compare: 'period' | 'year' | 'none';
   onClick: () => void;
 }) {
   const up = (card.changePct ?? 0) >= 0;
   const sparkColor = up ? '#2ea44f' : '#e50000';
+  const compareTarget = compare === 'year' ? 'prior year' : 'previous period';
+  const showCompare = compare !== 'none' && card.previous != null;
   return (
     <button type="button" className="kpi kpi-spark analytics-kpi" onClick={onClick} title={card.definition || card.label}>
       <div className="label">{card.label}</div>
       <div className="value">{formatMetric(card.value, card.unit, currency)}</div>
-      <div className={`kpi-delta ${up ? 'ok' : 'bad'}`}>
-        {card.changePct == null ? 'n/a vs prior' : `${up ? '↑' : '↓'} ${Math.abs(card.changePct)}% vs previous period`}
-      </div>
-      <div className="muted" style={{ fontSize: 11 }}>
-        Prev {formatMetric(card.previous, card.unit, currency)}
-      </div>
+      {showCompare ? (
+        <>
+          <div className={`kpi-delta ${up ? 'ok' : 'bad'}`}>
+            {card.changePct == null ? `n/a vs ${compareTarget}` : `${up ? '↑' : '↓'} ${Math.abs(card.changePct)}% vs ${compareTarget}`}
+          </div>
+          <div className="muted" style={{ fontSize: 11 }}>
+            Prev {formatMetric(card.previous, card.unit, currency)}
+          </div>
+        </>
+      ) : null}
       <Sparkline values={card.sparkline?.length ? card.sparkline : [0]} color={sparkColor} />
     </button>
   );
@@ -386,11 +400,15 @@ function OverviewSection({
   data,
   live,
   currency,
+  compare,
+  groupBy,
   onDrill,
 }: {
   data: Overview;
   live: Record<string, number | boolean> | null;
   currency: string;
+  compare: 'period' | 'year' | 'none';
+  groupBy: string;
   onDrill: (k: string, title: string) => void;
   onZone: (zone: string) => void;
 }) {
@@ -398,17 +416,6 @@ function OverviewSection({
   const liveMap = live ?? data.live ?? {};
   return (
     <>
-      <section className="band">
-        <h2>Right now</h2>
-        <div className="kpis">
-          {Object.entries(liveMap).map(([key, v]) => (
-            <div className="kpi" key={key}>
-              <div className="label">{labelize(key)}</div>
-              <div className="value">{typeof v === 'boolean' ? (v ? 'Yes' : 'No') : typeof v === 'number' && key.toLowerCase().includes('revenue') ? formatMoney(v, currency) : String(v)}</div>
-            </div>
-          ))}
-        </div>
-      </section>
       {data.insights && data.insights.length > 0 && (
         <section className="band">
           <h2>Insights</h2>
@@ -422,27 +429,17 @@ function OverviewSection({
         </section>
       )}
       {k && (
-        <>
-          <section className="band">
-            <h2>Business</h2>
-            <div className="kpis">{k.business.map((c) => <Kpi key={c.key} card={c} currency={currency} onClick={() => onDrill(c.drill, c.label)} />)}</div>
-          </section>
-          <section className="band">
-            <h2>Growth</h2>
-            <div className="kpis">{k.growth.map((c) => <Kpi key={c.key} card={c} currency={currency} onClick={() => onDrill(c.drill, c.label)} />)}</div>
-          </section>
-          <section className="band">
-            <h2>Operations</h2>
-            <div className="kpis">{k.operations.map((c) => <Kpi key={c.key} card={c} currency={currency} onClick={() => onDrill(c.drill, c.label)} />)}</div>
-          </section>
-        </>
+        <section className="band">
+          <h2>Business</h2>
+          <div className="kpis">{k.business.map((c) => <Kpi key={c.key} card={c} currency={currency} compare={compare} onClick={() => onDrill(c.drill, c.label)} />)}</div>
+        </section>
       )}
-      <div className="grid-2">
+      <div className="grid-2" style={{ marginBottom: 18 }}>
         <div className="panel">
-          <h3>Gross bookings &amp; rides</h3>
+          <h3>Gross bookings &amp; rides · by {groupBy}</h3>
           {data.trend && (
             <AreaChart
-              labels={data.trend.map((t) => t.date.slice(5))}
+              labels={data.trend.map((t) => formatBucketLabel(t.date, groupBy))}
               a={data.trend.map((t) => t.gmv)}
               b={data.trend.map((t) => t.rides)}
               aLabel="Gross bookings"
@@ -460,6 +457,32 @@ function OverviewSection({
           )}
         </div>
       </div>
+      {k && (
+        <>
+          <section className="band">
+            <h2>Growth</h2>
+            <div className="kpis">{k.growth.map((c) => <Kpi key={c.key} card={c} currency={currency} compare={compare} onClick={() => onDrill(c.drill, c.label)} />)}</div>
+          </section>
+          <section className="band">
+            <h2>Operations</h2>
+            <div className="kpis">{k.operations.map((c) => <Kpi key={c.key} card={c} currency={currency} compare={compare} onClick={() => onDrill(c.drill, c.label)} />)}</div>
+          </section>
+        </>
+      )}
+      <section className="band">
+        <h2>Right now · Live snapshot (today)</h2>
+        <p className="muted" style={{ margin: '0 0 10px', fontSize: 12 }}>
+          Real-time marketplace status and today&apos;s totals (filtered by timezone and attributes; ignores date range).
+        </p>
+        <div className="kpis">
+          {Object.entries(liveMap).map(([key, v]) => (
+            <div className="kpi" key={key}>
+              <div className="label">{labelize(key)}</div>
+              <div className="value">{typeof v === 'boolean' ? (v ? 'Yes' : 'No') : typeof v === 'number' && key.toLowerCase().includes('revenue') ? formatMoney(v, currency) : String(v)}</div>
+            </div>
+          ))}
+        </div>
+      </section>
     </>
   );
 }
@@ -468,6 +491,8 @@ function SectionBody({
   tab,
   data,
   currency,
+  compare,
+  groupBy,
   onDrill,
   onZone,
   qs,
@@ -475,6 +500,8 @@ function SectionBody({
   tab: string;
   data: Record<string, unknown>;
   currency: string;
+  compare: 'period' | 'year' | 'none';
+  groupBy: string;
   onDrill: (k: string, title: string) => void;
   onZone: (zone: string) => void;
   qs: string;
@@ -482,42 +509,44 @@ function SectionBody({
   if (data.denied) {
     return <div className="panel"><p className="err">{String(data.message ?? 'Not authorized for this section.')}</p></div>;
   }
-  if (tab === 'rides') return <RidesBody data={data} currency={currency} onDrill={onDrill} />;
-  if (tab === 'revenue') return <RevenueBody data={data} currency={currency} onDrill={onDrill} />;
+  if (tab === 'rides') return <RidesBody data={data} currency={currency} compare={compare} groupBy={groupBy} onDrill={onDrill} />;
+  if (tab === 'revenue') return <RevenueBody data={data} currency={currency} compare={compare} groupBy={groupBy} onDrill={onDrill} />;
   if (tab === 'drivers') return <DriversBody data={data} currency={currency} />;
-  if (tab === 'passengers') return <PassengersBody data={data} currency={currency} />;
+  if (tab === 'passengers') return <PassengersBody data={data} currency={currency} groupBy={groupBy} />;
   if (tab === 'geography') return <GeoBody data={data} currency={currency} onZone={onZone} />;
   if (tab === 'cancellations') return <CancelBody data={data} onDrill={onDrill} />;
-  if (tab === 'payments') return <PayBody data={data} currency={currency} />;
+  if (tab === 'payments') return <PayBody data={data} currency={currency} groupBy={groupBy} />;
   if (tab === 'retention') return <RetentionBody data={data} />;
   if (tab === 'funnel') return <FunnelBody data={data} onDrill={onDrill} />;
   if (tab === 'operations') return <OpsBody data={data} currency={currency} />;
   if (tab === 'forecast') return <ForecastBody data={data} />;
   if (tab === 'promotions') return <PromoBody data={data} currency={currency} />;
-  if (tab === 'ratings') return <RatingsBody data={data} />;
-  if (tab === 'safety') return <SafetyBody data={data} />;
+  if (tab === 'ratings') return <RatingsBody data={data} groupBy={groupBy} />;
+  if (tab === 'safety') return <SafetyBody data={data} groupBy={groupBy} />;
   return <pre className="panel">{JSON.stringify(data, null, 2)}</pre>;
 }
 
 function KpiList({
   cards,
   currency,
+  compare,
   onDrill,
 }: {
   cards: KpiCard[];
   currency: string;
+  compare: 'period' | 'year' | 'none';
   onDrill: (k: string, title: string) => void;
 }) {
   return (
     <div className="kpis">
       {cards.map((c) => (
-        <Kpi key={c.key} card={c} currency={currency} onClick={() => onDrill(c.drill || c.key, c.label)} />
+        <Kpi key={c.key} card={c} currency={currency} compare={compare} onClick={() => onDrill(c.drill || c.key, c.label)} />
       ))}
     </div>
   );
 }
 
-function RidesBody({ data, currency, onDrill }: { data: Record<string, unknown>; currency: string; onDrill: (k: string, t: string) => void }) {
+function RidesBody({ data, currency, compare, groupBy, onDrill }: { data: Record<string, unknown>; currency: string; compare: 'period' | 'year' | 'none'; groupBy: string; onDrill: (k: string, t: string) => void }) {
   const kpis = (data.kpis as KpiCard[]) ?? [];
   const funnel = data.funnel as Overview['funnel'];
   const byHour = (data.byHour as Array<{ hour: number; value: number }>) ?? [];
@@ -528,7 +557,7 @@ function RidesBody({ data, currency, onDrill }: { data: Record<string, unknown>;
   const byDay = (data.byDay as Array<{ date: string; rides: number; completed: number }>) ?? [];
   return (
     <>
-      <KpiList cards={kpis} currency={currency} onDrill={onDrill} />
+      <KpiList cards={kpis} currency={currency} compare={compare} onDrill={onDrill} />
       {peak?.note && <p className="insight info">{peak.note}</p>}
       <div className="grid-2">
         <div className="panel">
@@ -540,8 +569,8 @@ function RidesBody({ data, currency, onDrill }: { data: Record<string, unknown>;
           <BarChart items={byHour.map((h) => ({ label: String(h.hour).padStart(2, '0'), value: h.value }))} />
         </div>
         <div className="panel">
-          <h3>By day</h3>
-          <AreaChart labels={byDay.map((d) => d.date.slice(5))} a={byDay.map((d) => d.rides)} b={byDay.map((d) => d.completed)} aLabel="Requests" bLabel="Completed" />
+          <h3>Rides by {groupBy}</h3>
+          <AreaChart labels={byDay.map((d) => formatBucketLabel(d.date, groupBy))} a={byDay.map((d) => d.rides)} b={byDay.map((d) => d.completed)} aLabel="Requests" bLabel="Completed" />
         </div>
         <div className="panel">
           <h3>By status</h3>
@@ -560,18 +589,18 @@ function RidesBody({ data, currency, onDrill }: { data: Record<string, unknown>;
   );
 }
 
-function RevenueBody({ data, currency, onDrill }: { data: Record<string, unknown>; currency: string; onDrill: (k: string, t: string) => void }) {
+function RevenueBody({ data, currency, compare, groupBy, onDrill }: { data: Record<string, unknown>; currency: string; compare: 'period' | 'year' | 'none'; groupBy: string; onDrill: (k: string, t: string) => void }) {
   const kpis = (data.kpis as KpiCard[]) ?? [];
   const series = (data.series as Array<{ date: string; gmv: number; net: number; rides: number }>) ?? [];
   const stacked = (data.stacked as Array<Record<string, string | number>>) ?? [];
   const breakdown = (data.breakdown as Array<{ label: string; value: number }>) ?? [];
   return (
     <>
-      <KpiList cards={kpis} currency={currency} onDrill={onDrill} />
+      <KpiList cards={kpis} currency={currency} compare={compare} onDrill={onDrill} />
       <div className="grid-2">
         <div className="panel">
-          <h3>Gross bookings over time</h3>
-          <AreaChart labels={series.map((s) => s.date.slice(5))} a={series.map((s) => s.gmv)} b={series.map((s) => s.net)} aLabel="Gross" bLabel="Net" />
+          <h3>Gross bookings over time · by {groupBy}</h3>
+          <AreaChart labels={series.map((s) => formatBucketLabel(s.date, groupBy))} a={series.map((s) => s.gmv)} b={series.map((s) => s.net)} aLabel="Gross" bLabel="Net" />
         </div>
         <div className="panel">
           <h3>Stacked commission vs driver share</h3>
@@ -652,7 +681,7 @@ function DriversBody({ data, currency }: { data: Record<string, unknown>; curren
   );
 }
 
-function PassengersBody({ data, currency }: { data: Record<string, unknown>; currency: string }) {
+function PassengersBody({ data, currency, groupBy }: { data: Record<string, unknown>; currency: string; groupBy: string }) {
   const k = (data.kpis as Record<string, number>) ?? {};
   const segs = (data.segments as Array<{ label: string; value: number }>) ?? [];
   const growth = (data.growth as Array<{ date: string; new: number; drivers: number }>) ?? [];
@@ -671,8 +700,8 @@ function PassengersBody({ data, currency }: { data: Record<string, unknown>; cur
       </div>
       <div className="grid-2">
         <div className="panel">
-          <h3>Passenger growth</h3>
-          <AreaChart labels={growth.map((g) => g.date.slice(5))} a={growth.map((g) => g.new)} b={growth.map((g) => g.drivers)} aLabel="New passengers" bLabel="New drivers" />
+          <h3>Passenger growth · by {groupBy}</h3>
+          <AreaChart labels={growth.map((g) => formatBucketLabel(g.date, groupBy))} a={growth.map((g) => g.new)} b={growth.map((g) => g.drivers)} aLabel="New passengers" bLabel="New drivers" />
         </div>
         <div className="panel">
           <h3>Segments</h3>
@@ -815,7 +844,7 @@ function ActorTable({ title, rows, href }: { title: string; rows: Array<Record<s
   );
 }
 
-function PayBody({ data, currency }: { data: Record<string, unknown>; currency: string }) {
+function PayBody({ data, currency, groupBy }: { data: Record<string, unknown>; currency: string; groupBy: string }) {
   const k = (data.kpis as Record<string, number>) ?? {};
   const volume = (data.volume as Array<{ date: string; gmv: number }>) ?? [];
   const methods = (data.methodDistribution as Array<{ provider: string; _count: { _all: number }; _sum: { amount: number | null } }>) ?? [];
@@ -831,8 +860,8 @@ function PayBody({ data, currency }: { data: Record<string, unknown>; currency: 
       </div>
       <div className="grid-2">
         <div className="panel">
-          <h3>Payment volume</h3>
-          <AreaChart labels={volume.map((v) => v.date.slice(5))} a={volume.map((v) => v.gmv)} b={volume.map(() => 0)} aLabel="Volume" bLabel="" />
+          <h3>Payment volume · by {groupBy}</h3>
+          <AreaChart labels={volume.map((v) => formatBucketLabel(v.date, groupBy))} a={volume.map((v) => v.gmv)} b={volume.map(() => 0)} aLabel="Volume" bLabel="" />
         </div>
         <div className="panel">
           <h3>Method mix</h3>
@@ -1012,7 +1041,7 @@ function PromoBody({ data, currency }: { data: Record<string, unknown>; currency
   );
 }
 
-function RatingsBody({ data }: { data: Record<string, unknown> }) {
+function RatingsBody({ data, groupBy }: { data: Record<string, unknown>; groupBy: string }) {
   const k = (data.kpis as Record<string, number>) ?? {};
   const dist = (data.distribution as Array<{ stars: number; value: number }>) ?? [];
   const lowest = (data.lowestRated as Array<Record<string, unknown>>) ?? [];
@@ -1033,8 +1062,8 @@ function RatingsBody({ data }: { data: Record<string, unknown> }) {
           <BarChart items={dist.map((d) => ({ label: `${d.stars} ★`, value: d.value }))} />
         </div>
         <div className="panel">
-          <h3>Rating trend</h3>
-          <AreaChart labels={trend.map((t) => t.date.slice(5))} a={trend.map((t) => t.avg)} b={trend.map(() => 0)} aLabel="Avg" bLabel="" />
+          <h3>Rating trend · by {groupBy}</h3>
+          <AreaChart labels={trend.map((t) => formatBucketLabel(t.date, groupBy))} a={trend.map((t) => t.avg)} b={trend.map(() => 0)} aLabel="Avg" bLabel="" />
         </div>
       </div>
       <div className="panel table-wrap" style={{ marginTop: 14 }}>
@@ -1064,7 +1093,7 @@ function RatingsBody({ data }: { data: Record<string, unknown> }) {
   );
 }
 
-function SafetyBody({ data }: { data: Record<string, unknown> }) {
+function SafetyBody({ data, groupBy }: { data: Record<string, unknown>; groupBy: string }) {
   const k = (data.kpis as Record<string, number>) ?? {};
   const trend = (data.trend as Array<{ date: string; cases: number }>) ?? [];
   return (
@@ -1079,8 +1108,8 @@ function SafetyBody({ data }: { data: Record<string, unknown> }) {
         ))}
       </div>
       <div className="panel">
-        <h3>Case volume</h3>
-        <AreaChart labels={trend.map((t) => t.date.slice(5))} a={trend.map((t) => t.cases)} b={trend.map(() => 0)} aLabel="Cases" bLabel="" />
+        <h3>Case volume · by {groupBy}</h3>
+        <AreaChart labels={trend.map((t) => formatBucketLabel(t.date, groupBy))} a={trend.map((t) => t.cases)} b={trend.map(() => 0)} aLabel="Cases" bLabel="" />
       </div>
     </>
   );
@@ -1262,6 +1291,24 @@ function Skeleton() {
       ))}
     </div>
   );
+}
+
+function formatBucketLabel(raw: string, groupBy: string): string {
+  if (!raw) return raw;
+  if (groupBy === 'month') {
+    const m = /^(\d{4})-(\d{2})$/.exec(raw);
+    if (m) {
+      const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return `${names[Number(m[2]) - 1] ?? m[2]} ${m[1]}`;
+    }
+    return raw;
+  }
+  if (groupBy === 'hour') {
+    const h = /^(\d{4})-(\d{2})-(\d{2})T(\d{2})$/.exec(raw);
+    if (h) return `${h[2]}-${h[3]} ${h[4]}:00`;
+    return raw;
+  }
+  return raw.length >= 10 ? raw.slice(5) : raw;
 }
 
 function labelize(k: string) {

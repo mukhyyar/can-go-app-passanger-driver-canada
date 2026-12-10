@@ -8,6 +8,7 @@ import { useAuth } from '../../lib/auth';
 import { useToast } from '../toast';
 import { Chip, EmptyState, money, statusTone, when } from '../ui';
 import { ImpersonateButton } from '../impersonate';
+import { KycActionMenu } from '../kyc/action-menu';
 import { DangerZoneModal } from './danger-zone-modal';
 import { LoginLinkModal } from './login-link-modal';
 import { ResetPasswordModal } from './reset-password-modal';
@@ -93,7 +94,6 @@ export function User360Workspace() {
   const [resetPasswordOpen, setResetPasswordOpen] = useState(false);
   const [dangerOpen, setDangerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
 
   useEffect(() => {
     if (searchParams.get('danger') === '1') setDangerOpen(true);
@@ -401,19 +401,28 @@ export function User360Workspace() {
               {user.isSuspended ? 'Reactivate' : 'Suspend'}
             </button>
           )}
-          <div style={{ position: 'relative' }}>
-            <button type="button" className="btn ghost sm" onClick={() => setMoreOpen((v) => !v)}>
-              More
-            </button>
-            {moreOpen && (
-              <div className="users-views-pop" style={{ right: 0 }}>
+          <KycActionMenu label="More" align="right">
+            {(close) => (
+              <>
                 {canVip && pax.id ? (
-                  <button type="button" onClick={() => { void toggleVip(); setMoreOpen(false); }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void toggleVip();
+                      close();
+                    }}
+                  >
                     {pax.isVip ? 'Remove VIP' : 'Make VIP'}
                   </button>
                 ) : null}
                 {canRisk ? (
-                  <button type="button" onClick={() => { void watch(); setMoreOpen(false); }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void watch();
+                      close();
+                    }}
+                  >
                     {watchlist.length ? 'Remove watchlist' : 'Add to watchlist'}
                   </button>
                 ) : null}
@@ -431,12 +440,18 @@ export function User360Workspace() {
                         return load();
                       })
                       .catch((e) => toast.push(e instanceof Error ? e.message : String(e), 'bad'));
-                    setMoreOpen(false);
+                    close();
                   }}
                 >
                   Add tag
                 </button>
-                <button type="button" onClick={() => { setTab('notes'); setMoreOpen(false); }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('notes');
+                    close();
+                  }}
+                >
                   Add internal note
                 </button>
                 {(canArchive || canAnonymize || canDelete) && (
@@ -444,29 +459,53 @@ export function User360Workspace() {
                     type="button"
                     onClick={() => {
                       setDangerOpen(true);
-                      setMoreOpen(false);
+                      close();
                     }}
                   >
                     Danger zone…
                   </button>
                 )}
                 {isDriver && drv.id ? (
-                  <button type="button" onClick={() => { router.push(`/kyc/${drv.id}`); setMoreOpen(false); }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      router.push(`/kyc/${drv.id}`);
+                      close();
+                    }}
+                  >
                     Open KYC workspace
                   </button>
                 ) : null}
-                <button type="button" onClick={() => { router.push(`/rides?q=${id}`); setMoreOpen(false); }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    router.push(`/rides?q=${id}`);
+                    close();
+                  }}
+                >
                   View rides
                 </button>
-                <button type="button" onClick={() => { router.push('/payments'); setMoreOpen(false); }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    router.push('/payments');
+                    close();
+                  }}
+                >
                   View payments
                 </button>
-                <button type="button" onClick={() => { router.push(`/audit?q=${id}`); setMoreOpen(false); }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    router.push(`/audit?q=${id}`);
+                    close();
+                  }}
+                >
                   Audit history
                 </button>
-              </div>
+              </>
             )}
-          </div>
+          </KycActionMenu>
         </div>
       </div>
 
@@ -872,7 +911,7 @@ function RidesTab({
   }
   return (
     <div className="panel">
-      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
         <div>
           <h3 style={{ margin: 0 }}>Rides</h3>
           <p className="muted" style={{ margin: 0 }}>
@@ -884,8 +923,8 @@ function RidesTab({
           Open rides module
         </Link>
       </div>
-      <div className="table-wrap">
-        <table className="users-table">
+      <div className="table-wrap user360-rides-table-wrap">
+        <table className="user360-subtable">
           <thead>
             <tr>
               <th>Ride</th>
@@ -920,6 +959,29 @@ function RidesTab({
             ))}
           </tbody>
         </table>
+      </div>
+      <div className="user360-rides-cards">
+        {rides.map((r) => (
+          <Link key={String(r.id)} href={`/rides/${r.id}`} className="user360-ride-card">
+            <div className="user360-ride-card-top">
+              <span className="mono" style={{ fontWeight: 700, fontSize: 12 }}>
+                {String(r.publicCode || shortId(String(r.id)))}
+              </span>
+              <Chip tone={statusTone(String(r.status))}>{formatRideStatus(String(r.status))}</Chip>
+            </div>
+            <div className="user360-ride-card-route">
+              <div>{String(r.fromLabel || '—')}</div>
+              <div className="muted" style={{ fontSize: 12 }}>→ {String(r.toLabel || '—')}</div>
+            </div>
+            <div className="user360-ride-card-meta">
+              <span><strong>Fare:</strong> {money(Number(r.fare || 0), String(r.currency || 'CAD'))}</span>
+              <span><strong>Service:</strong> {String(r.serviceType || '—')}</span>
+              <span><strong>Offers:</strong> {String(r.offerCount ?? '—')}</span>
+              <span><strong>Pickup:</strong> {when((r.pickupAt as string) || null)}</span>
+              <span><strong>Created:</strong> {when(r.createdAt as string)}</span>
+            </div>
+          </Link>
+        ))}
       </div>
     </div>
   );
@@ -965,7 +1027,7 @@ function PaymentsTab({
     <div className="panel">
       <h3>Payments</h3>
       <div className="table-wrap">
-        <table className="users-table">
+        <table className="user360-subtable">
           <thead>
             <tr>
               <th>ID</th>
@@ -1424,7 +1486,7 @@ function VehiclesTab({ vehicles }: { vehicles: Array<Record<string, unknown>> })
   return (
     <div className="panel">
       <div className="table-wrap">
-        <table className="users-table">
+        <table className="user360-subtable">
           <thead>
             <tr>
               <th>Plate</th>
@@ -1533,7 +1595,7 @@ function DevicesTab({ sessions }: { sessions: Array<Record<string, unknown>> }) 
   return (
     <div className="panel">
       <div className="table-wrap">
-        <table className="users-table">
+        <table className="user360-subtable">
           <thead>
             <tr>
               <th>Device</th>
@@ -1625,7 +1687,7 @@ function SessionsTab({
             <p className="muted" style={{ margin: 0 }}>No admin impersonation history for this user.</p>
           ) : (
             <div className="table-wrap">
-              <table className="users-table">
+              <table className="user360-subtable">
                 <thead>
                   <tr>
                     <th>Created</th>
@@ -1693,7 +1755,7 @@ function SessionsTab({
         <div className="panel">
           <h3>User Login Sessions</h3>
           <div className="table-wrap">
-            <table className="users-table">
+            <table className="user360-subtable">
               <thead>
                 <tr>
                   <th>Started</th>
@@ -1735,7 +1797,7 @@ function SupportTab({ cases }: { cases: Array<Record<string, unknown>> }) {
   return (
     <div className="panel">
       <div className="table-wrap">
-        <table className="users-table">
+        <table className="user360-subtable">
           <thead>
             <tr>
               <th>Case</th>

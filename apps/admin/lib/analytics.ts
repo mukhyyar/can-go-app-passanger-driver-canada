@@ -58,7 +58,7 @@ export type KpiCard = {
   key: string;
   label: string;
   value: number;
-  previous: number;
+  previous: number | null;
   changePct: number | null;
   sparkline: number[];
   unit: 'currency' | 'count' | 'percent' | 'duration' | 'distance' | 'rating';
@@ -76,7 +76,7 @@ export function qsFromParams(p: URLSearchParams) {
   return q.toString();
 }
 
-export function formatMetric(n: number, unit: KpiCard['unit'], currency = 'CAD') {
+export function formatMetric(n: number | null | undefined, unit: KpiCard['unit'], currency = 'CAD') {
   if (n == null || Number.isNaN(n)) return '—';
   if (unit === 'currency') {
     try {
