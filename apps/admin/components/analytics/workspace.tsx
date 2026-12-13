@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, hasPermission } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import {
@@ -68,14 +68,21 @@ export function AnalyticsWorkspace() {
   const tab = (params.get('tab') || 'overview') as AnalyticsTab;
   const qs = qsFromParams(params);
   const [meta, setMeta] = useState<Meta | null>(null);
-  const [data, setData] = useState<Record<string, unknown> | null>(null);
+  const [loaded, setLoaded] = useState<{
+    tab: AnalyticsTab;
+    payload: Record<string, unknown>;
+  } | null>(null);
   const [live, setLive] = useState<Record<string, number | boolean> | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const reqIdRef = useRef(0);
   const [views, setViews] = useState<SavedView[]>([]);
   const [drill, setDrill] = useState<{ metric: string; title: string } | null>(null);
   const [more, setMore] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
+
+  const data = loaded && loaded.tab === tab ? loaded.payload : null;
+  const isLoading = loading || (!err && tab !== 'reports' && !data);
 
   const setParam = useCallback(
     (patch: Record<string, string | null>) => {
@@ -90,18 +97,25 @@ export function AnalyticsWorkspace() {
   );
 
   const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     setErr(null);
     try {
       const endpoint = tab === 'reports' ? '/admin/analytics/overview' : sectionPath(tab);
       const d = await api<Record<string, unknown>>(`${endpoint}?${qs}`);
-      setData(d);
-      if (tab === 'overview' && d.live) setLive(d.live as Record<string, number | boolean>);
+      if (reqId !== reqIdRef.current) return;
+      setLoaded({ tab, payload: d });
+      if (tab === 'overview' && d.live && typeof d.live === 'object') {
+        setLive(d.live as Record<string, number | boolean>);
+      }
     } catch (e) {
+      if (reqId !== reqIdRef.current) return;
       setErr(e instanceof Error ? e.message : String(e));
-      setData(null);
+      setLoaded(null);
     } finally {
-      setLoading(false);
+      if (reqId === reqIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [qs, tab]);
 
@@ -279,15 +293,15 @@ export function AnalyticsWorkspace() {
           </button>
         </div>
       )}
-      {loading && <Skeleton />}
-      {!loading && empty && !demo && (
+      {isLoading && <Skeleton />}
+      {!isLoading && empty && !demo && (
         <div className="panel" style={{ marginBottom: 16 }}>
           <h3>No analytics data available for this period.</h3>
           <p className="muted">Try a wider date range, clear filters, or enable Demo data to preview the workspace layout. Empty states are expected before marketplace volume exists.</p>
         </div>
       )}
 
-      {!loading && data && tab === 'overview' && (
+      {!isLoading && data && tab === 'overview' && (
         <OverviewSection
           data={data as Overview}
           live={live}
@@ -298,7 +312,7 @@ export function AnalyticsWorkspace() {
           onZone={(zone) => setParam({ zone, tab: 'geography' })}
         />
       )}
-      {!loading && data && tab !== 'overview' && tab !== 'reports' && (
+      {!isLoading && data && tab !== 'overview' && tab !== 'reports' && (
         <SectionBody
           tab={tab}
           data={data}
@@ -310,7 +324,7 @@ export function AnalyticsWorkspace() {
           qs={qs}
         />
       )}
-      {!loading && tab === 'reports' && <CustomReports qs={qs} />}
+      {!isLoading && tab === 'reports' && <CustomReports qs={qs} />}
 
       {drill && (
         <Drilldown
@@ -414,13 +428,19 @@ function OverviewSection({
 }) {
   const k = data.kpis;
   const liveMap = live ?? data.live ?? {};
+  const businessCards = Array.isArray(k?.business) ? k.business : [];
+  const growthCards = Array.isArray(k?.growth) ? k.growth : [];
+  const opsCards = Array.isArray(k?.operations) ? k.operations : [];
+  const trendList = Array.isArray(data.trend) ? data.trend : [];
+  const funnelSteps = Array.isArray(data.funnel?.steps) ? data.funnel.steps : [];
+  const insightsList = Array.isArray(data.insights) ? data.insights : [];
   return (
     <>
-      {data.insights && data.insights.length > 0 && (
+      {insightsList.length > 0 && (
         <section className="band">
           <h2>Insights</h2>
           <div className="insight-list">
-            {data.insights.map((i, idx) => (
+            {insightsList.map((i, idx) => (
               <div key={idx} className={`insight ${i.severity}`}>
                 {i.text}
               </div>
@@ -428,44 +448,42 @@ function OverviewSection({
           </div>
         </section>
       )}
-      {k && (
+      {businessCards.length > 0 && (
         <section className="band">
           <h2>Business</h2>
-          <div className="kpis">{k.business.map((c) => <Kpi key={c.key} card={c} currency={currency} compare={compare} onClick={() => onDrill(c.drill, c.label)} />)}</div>
+          <div className="kpis">{businessCards.map((c) => <Kpi key={c.key} card={c} currency={currency} compare={compare} onClick={() => onDrill(c.drill, c.label)} />)}</div>
         </section>
       )}
       <div className="grid-2" style={{ marginBottom: 18 }}>
         <div className="panel">
           <h3>Gross bookings &amp; rides · by {groupBy}</h3>
-          {data.trend && (
-            <AreaChart
-              labels={data.trend.map((t) => formatBucketLabel(t.date, groupBy))}
-              a={data.trend.map((t) => t.gmv)}
-              b={data.trend.map((t) => t.rides)}
-              aLabel="Gross bookings"
-              bLabel="Rides"
-            />
-          )}
+          <AreaChart
+            labels={trendList.map((t) => formatBucketLabel(t.date, groupBy))}
+            a={trendList.map((t) => t.gmv)}
+            b={trendList.map((t) => t.rides)}
+            aLabel="Gross bookings"
+            bLabel="Rides"
+          />
         </div>
         <div className="panel">
           <h3>Ride funnel</h3>
-          {data.funnel && (
+          {funnelSteps.length > 0 && (
             <FunnelBars
-              steps={data.funnel.steps.map((s) => ({ label: s.label, value: s.value }))}
+              steps={funnelSteps.map((s) => ({ label: s.label, value: s.value }))}
               onSelect={(label) => onDrill(label.toLowerCase().includes('cancel') ? 'cancelled' : 'rides', label)}
             />
           )}
         </div>
       </div>
-      {k && (
+      {(growthCards.length > 0 || opsCards.length > 0) && (
         <>
           <section className="band">
             <h2>Growth</h2>
-            <div className="kpis">{k.growth.map((c) => <Kpi key={c.key} card={c} currency={currency} compare={compare} onClick={() => onDrill(c.drill, c.label)} />)}</div>
+            <div className="kpis">{growthCards.map((c) => <Kpi key={c.key} card={c} currency={currency} compare={compare} onClick={() => onDrill(c.drill, c.label)} />)}</div>
           </section>
           <section className="band">
             <h2>Operations</h2>
-            <div className="kpis">{k.operations.map((c) => <Kpi key={c.key} card={c} currency={currency} compare={compare} onClick={() => onDrill(c.drill, c.label)} />)}</div>
+            <div className="kpis">{opsCards.map((c) => <Kpi key={c.key} card={c} currency={currency} compare={compare} onClick={() => onDrill(c.drill, c.label)} />)}</div>
           </section>
         </>
       )}
@@ -526,20 +544,29 @@ function SectionBody({
   return <pre className="panel">{JSON.stringify(data, null, 2)}</pre>;
 }
 
+function flatKpiEntries(raw: unknown): Array<[string, number | string]> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+  return Object.entries(raw as Record<string, unknown>).filter(
+    (entry): entry is [string, number | string] =>
+      typeof entry[1] === 'number' || typeof entry[1] === 'string',
+  );
+}
+
 function KpiList({
   cards,
   currency,
   compare,
   onDrill,
 }: {
-  cards: KpiCard[];
+  cards: unknown;
   currency: string;
   compare: 'period' | 'year' | 'none';
   onDrill: (k: string, title: string) => void;
 }) {
+  const safeCards = Array.isArray(cards) ? (cards as KpiCard[]) : [];
   return (
     <div className="kpis">
-      {cards.map((c) => (
+      {safeCards.map((c) => (
         <Kpi key={c.key} card={c} currency={currency} compare={compare} onClick={() => onDrill(c.drill || c.key, c.label)} />
       ))}
     </div>
@@ -547,14 +574,15 @@ function KpiList({
 }
 
 function RidesBody({ data, currency, compare, groupBy, onDrill }: { data: Record<string, unknown>; currency: string; compare: 'period' | 'year' | 'none'; groupBy: string; onDrill: (k: string, t: string) => void }) {
-  const kpis = (data.kpis as KpiCard[]) ?? [];
+  const kpis = Array.isArray(data.kpis) ? (data.kpis as KpiCard[]) : [];
   const funnel = data.funnel as Overview['funnel'];
-  const byHour = (data.byHour as Array<{ hour: number; value: number }>) ?? [];
-  const byStatus = (data.byStatus as Array<{ label: string; value: number }>) ?? [];
-  const byVehicle = (data.byVehicle as Array<{ label: string; value: number }>) ?? [];
-  const byZone = (data.byZone as Array<{ zone: string; requests: number }>) ?? [];
+  const funnelSteps = Array.isArray(funnel?.steps) ? funnel.steps : [];
+  const byHour = Array.isArray(data.byHour) ? (data.byHour as Array<{ hour: number; value: number }>) : [];
+  const byStatus = Array.isArray(data.byStatus) ? (data.byStatus as Array<{ label: string; value: number }>) : [];
+  const byVehicle = Array.isArray(data.byVehicle) ? (data.byVehicle as Array<{ label: string; value: number }>) : [];
+  const byZone = Array.isArray(data.byZone) ? (data.byZone as Array<{ zone: string; requests: number }>) : [];
   const peak = data.peak as { note?: string } | undefined;
-  const byDay = (data.byDay as Array<{ date: string; rides: number; completed: number }>) ?? [];
+  const byDay = Array.isArray(data.byDay) ? (data.byDay as Array<{ date: string; rides: number; completed: number }>) : [];
   return (
     <>
       <KpiList cards={kpis} currency={currency} compare={compare} onDrill={onDrill} />
@@ -562,7 +590,7 @@ function RidesBody({ data, currency, compare, groupBy, onDrill }: { data: Record
       <div className="grid-2">
         <div className="panel">
           <h3>Lifecycle funnel</h3>
-          {funnel && <FunnelBars steps={funnel.steps.map((s) => ({ label: s.label, value: s.value }))} onSelect={(l) => onDrill('rides', l)} />}
+          {funnelSteps.length > 0 && <FunnelBars steps={funnelSteps.map((s) => ({ label: s.label, value: s.value }))} onSelect={(l) => onDrill('rides', l)} />}
         </div>
         <div className="panel">
           <h3>Rides by hour</h3>
@@ -590,10 +618,10 @@ function RidesBody({ data, currency, compare, groupBy, onDrill }: { data: Record
 }
 
 function RevenueBody({ data, currency, compare, groupBy, onDrill }: { data: Record<string, unknown>; currency: string; compare: 'period' | 'year' | 'none'; groupBy: string; onDrill: (k: string, t: string) => void }) {
-  const kpis = (data.kpis as KpiCard[]) ?? [];
-  const series = (data.series as Array<{ date: string; gmv: number; net: number; rides: number }>) ?? [];
-  const stacked = (data.stacked as Array<Record<string, string | number>>) ?? [];
-  const breakdown = (data.breakdown as Array<{ label: string; value: number }>) ?? [];
+  const kpis = Array.isArray(data.kpis) ? (data.kpis as KpiCard[]) : [];
+  const series = Array.isArray(data.series) ? (data.series as Array<{ date: string; gmv: number; net: number; rides: number }>) : [];
+  const stacked = Array.isArray(data.stacked) ? (data.stacked as Array<Record<string, string | number>>) : [];
+  const breakdown = Array.isArray(data.breakdown) ? (data.breakdown as Array<{ label: string; value: number }>) : [];
   return (
     <>
       <KpiList cards={kpis} currency={currency} compare={compare} onDrill={onDrill} />
@@ -616,21 +644,21 @@ function RevenueBody({ data, currency, compare, groupBy, onDrill }: { data: Reco
 }
 
 function DriversBody({ data, currency }: { data: Record<string, unknown>; currency: string }) {
-  const k = (data.kpis as Record<string, number>) ?? {};
-  const top = (data.topDrivers as Array<Record<string, unknown>>) ?? [];
-  const hours = (data.activityByHour as Array<{ hour: number; value: number }>) ?? [];
-  const earn = (data.earningsDistribution as Array<{ bucket: string; value: number }>) ?? [];
-  const ratings = (data.ratingDistribution as Array<{ stars: number; value: number }>) ?? [];
+  const kEntries = flatKpiEntries(data.kpis);
+  const top = Array.isArray(data.topDrivers) ? (data.topDrivers as Array<Record<string, unknown>>) : [];
+  const hours = Array.isArray(data.activityByHour) ? (data.activityByHour as Array<{ hour: number; value: number }>) : [];
+  const earn = Array.isArray(data.earningsDistribution) ? (data.earningsDistribution as Array<{ bucket: string; value: number }>) : [];
+  const ratings = Array.isArray(data.ratingDistribution) ? (data.ratingDistribution as Array<{ stars: number; value: number }>) : [];
   return (
     <>
       {data.notes && typeof data.notes === 'object' && (
         <p className="insight info">{String((data.notes as { onlineHours?: string }).onlineHours ?? '')}</p>
       )}
       <div className="kpis">
-        {Object.entries(k).map(([key, v]) => (
+        {kEntries.map(([key, v]) => (
           <div className="kpi" key={key}>
             <div className="label">{labelize(key)}</div>
-            <div className="value">{key.toLowerCase().includes('earn') ? formatMoney(v, currency) : v}</div>
+            <div className="value">{typeof v === 'number' && key.toLowerCase().includes('earn') ? formatMoney(v, currency) : String(v)}</div>
           </div>
         ))}
       </div>
@@ -682,19 +710,21 @@ function DriversBody({ data, currency }: { data: Record<string, unknown>; curren
 }
 
 function PassengersBody({ data, currency, groupBy }: { data: Record<string, unknown>; currency: string; groupBy: string }) {
-  const k = (data.kpis as Record<string, number>) ?? {};
-  const segs = (data.segments as Array<{ label: string; value: number }>) ?? [];
-  const growth = (data.growth as Array<{ date: string; new: number; drivers: number }>) ?? [];
-  const freq = (data.frequency as Array<{ label: string; value: number }>) ?? [];
-  const spend = (data.spendDistribution as Array<{ label: string; value: number }>) ?? [];
-  const conv = data.registrationToFirstRide as { registered?: number; firstRide?: number; conversionPct?: number } | undefined;
+  const kEntries = flatKpiEntries(data.kpis);
+  const segs = Array.isArray(data.segments) ? (data.segments as Array<{ label: string; value: number }>) : [];
+  const growth = Array.isArray(data.growth) ? (data.growth as Array<{ date: string; new: number; drivers: number }>) : [];
+  const freq = Array.isArray(data.frequency) ? (data.frequency as Array<{ label: string; value: number }>) : [];
+  const spend = Array.isArray(data.spendDistribution) ? (data.spendDistribution as Array<{ label: string; value: number }>) : [];
+  const conv = data.registrationToFirstRide && typeof data.registrationToFirstRide === 'object'
+    ? (data.registrationToFirstRide as { registered?: number; firstRide?: number; conversionPct?: number })
+    : undefined;
   return (
     <>
       <div className="kpis">
-        {Object.entries(k).map(([key, v]) => (
+        {kEntries.map(([key, v]) => (
           <div className="kpi" key={key}>
             <div className="label">{labelize(key)}</div>
-            <div className="value">{key.toLowerCase().includes('spend') || key.toLowerCase().includes('value') ? formatMoney(v, currency) : v}</div>
+            <div className="value">{typeof v === 'number' && (key.toLowerCase().includes('spend') || key.toLowerCase().includes('value')) ? formatMoney(v, currency) : String(v)}</div>
           </div>
         ))}
       </div>
@@ -734,9 +764,11 @@ function GeoBody({
   currency: string;
   onZone: (z: string) => void;
 }) {
-  const layers = (data.layers as Record<string, Array<{ lat: number; lng: number }>>) ?? {};
+  const layers = data.layers && typeof data.layers === 'object' && !Array.isArray(data.layers)
+    ? (data.layers as Record<string, Array<{ lat: number; lng: number }>>)
+    : {};
   const [layer, setLayer] = useState('requests');
-  const zones = (data.zones as Array<Record<string, unknown>>) ?? [];
+  const zones = Array.isArray(data.zones) ? (data.zones as Array<Record<string, unknown>>) : [];
   return (
     <>
       <div className="row" style={{ marginBottom: 10 }}>
@@ -777,18 +809,19 @@ function GeoBody({
 }
 
 function CancelBody({ data, onDrill }: { data: Record<string, unknown>; onDrill: (k: string, t: string) => void }) {
-  const pax = (data.passengerReasons as Array<{ reason: string; n: number }>) ?? [];
-  const drv = (data.driverReasons as Array<{ reason: string; n: number }>) ?? [];
-  const hours = (data.byHour as Array<{ hour: number; value: number }>) ?? [];
-  const highD = (data.highCancelDrivers as Array<Record<string, unknown>>) ?? [];
-  const highP = (data.highPassengers as Array<Record<string, unknown>>) ?? [];
+  const kEntries = flatKpiEntries(data.kpis);
+  const pax = Array.isArray(data.passengerReasons) ? (data.passengerReasons as Array<{ reason: string; n: number }>) : [];
+  const drv = Array.isArray(data.driverReasons) ? (data.driverReasons as Array<{ reason: string; n: number }>) : [];
+  const hours = Array.isArray(data.byHour) ? (data.byHour as Array<{ hour: number; value: number }>) : [];
+  const highD = Array.isArray(data.highCancelDrivers) ? (data.highCancelDrivers as Array<Record<string, unknown>>) : [];
+  const highP = Array.isArray(data.highPassengers) ? (data.highPassengers as Array<Record<string, unknown>>) : [];
   return (
     <>
       <div className="kpis">
-        {Object.entries((data.kpis as Record<string, number>) ?? {}).map(([k, v]) => (
+        {kEntries.map(([k, v]) => (
           <button key={k} className="kpi" onClick={() => onDrill('cancelled', k)}>
             <div className="label">{labelize(k)}</div>
-            <div className="value">{v}%</div>
+            <div className="value">{String(v)}%</div>
           </button>
         ))}
       </div>
@@ -845,16 +878,16 @@ function ActorTable({ title, rows, href }: { title: string; rows: Array<Record<s
 }
 
 function PayBody({ data, currency, groupBy }: { data: Record<string, unknown>; currency: string; groupBy: string }) {
-  const k = (data.kpis as Record<string, number>) ?? {};
-  const volume = (data.volume as Array<{ date: string; gmv: number }>) ?? [];
-  const methods = (data.methodDistribution as Array<{ provider: string; _count: { _all: number }; _sum: { amount: number | null } }>) ?? [];
+  const kEntries = flatKpiEntries(data.kpis);
+  const volume = Array.isArray(data.volume) ? (data.volume as Array<{ date: string; gmv: number }>) : [];
+  const methods = Array.isArray(data.methodDistribution) ? (data.methodDistribution as Array<{ provider: string; _count: { _all: number }; _sum: { amount: number | null } }>) : [];
   return (
     <>
       <div className="kpis">
-        {Object.entries(k).map(([key, v]) => (
+        {kEntries.map(([key, v]) => (
           <div className="kpi" key={key}>
             <div className="label">{labelize(key)}</div>
-            <div className="value">{key.toLowerCase().includes('volume') || key.toLowerCase().includes('amount') ? formatMoney(v, currency) : v}</div>
+            <div className="value">{typeof v === 'number' && (key.toLowerCase().includes('volume') || key.toLowerCase().includes('amount')) ? formatMoney(v, currency) : String(v)}</div>
           </div>
         ))}
       </div>
@@ -873,9 +906,9 @@ function PayBody({ data, currency, groupBy }: { data: Record<string, unknown>; c
 }
 
 function RetentionBody({ data }: { data: Record<string, unknown> }) {
-  const weekly = (data.weekly as Array<{ cohort: string; users: number; weeks: number[] }>) ?? [];
+  const weekly = Array.isArray(data.weekly) ? (data.weekly as Array<{ cohort: string; users: number; weeks: number[] }>) : [];
   const [grain, setGrain] = useState<'weekly' | 'monthly'>('weekly');
-  const rows = grain === 'weekly' ? weekly : ((data.monthly as typeof weekly) ?? weekly);
+  const rows = grain === 'weekly' ? weekly : (Array.isArray(data.monthly) ? (data.monthly as typeof weekly) : weekly);
   return (
     <>
       <div className="kpis">
@@ -929,15 +962,17 @@ function RetentionBody({ data }: { data: Record<string, unknown> }) {
 
 function FunnelBody({ data, onDrill }: { data: Record<string, unknown>; onDrill: (k: string, t: string) => void }) {
   const funnel = data.funnel as Overview['funnel'];
+  const steps = Array.isArray(funnel?.steps) ? funnel.steps : [];
+  const edges = Array.isArray(funnel?.edges) ? funnel.edges : [];
   return (
     <div className="panel">
       <h3>Marketplace conversion</h3>
       <p className="muted">{String(data.marketplaceNote ?? '')}</p>
-      {funnel && (
+      {steps.length > 0 && (
         <>
-          <FunnelBars steps={funnel.steps.map((s) => ({ label: s.label, value: s.value }))} onSelect={(l) => onDrill('rides', l)} />
+          <FunnelBars steps={steps.map((s) => ({ label: s.label, value: s.value }))} onSelect={(l) => onDrill('rides', l)} />
           <div className="funnel-conv">
-            {funnel.edges.map((e) => (
+            {edges.map((e) => (
               <span key={e.to}>
                 {e.from} → {e.to}: {e.conversionPct}% conversion · {e.dropoffPct}% drop-off
               </span>
@@ -950,11 +985,11 @@ function FunnelBody({ data, onDrill }: { data: Record<string, unknown>; onDrill:
 }
 
 function OpsBody({ data, currency }: { data: Record<string, unknown>; currency: string }) {
-  const heat = data.heatmap as { cells: Array<{ hour: number; dow: number; requests: number; revenue: number; supply: number; cancelPct: number; eta: number }>; metrics: string[] };
+  const heat = data.heatmap as { cells: Array<{ hour: number; dow: number; requests: number; revenue: number; supply: number; cancelPct: number; eta: number }>; metrics: string[] } | undefined;
   const [metric, setMetric] = useState('requests');
-  const hours = (data.demandVsSupplyByHour as Array<{ hour: number; demand: number; supply: number; ratio: number }>) ?? [];
-  const critical = (data.critical as Array<{ label: string; message: string; shortage?: boolean }>) ?? [];
-  const live = (data.live as Record<string, number | boolean>) ?? {};
+  const hours = Array.isArray(data.demandVsSupplyByHour) ? (data.demandVsSupplyByHour as Array<{ hour: number; demand: number; supply: number; ratio: number }>) : [];
+  const critical = Array.isArray(data.critical) ? (data.critical as Array<{ label: string; message: string; shortage?: boolean }>) : [];
+  const live = data.live && typeof data.live === 'object' && !Array.isArray(data.live) ? (data.live as Record<string, number | boolean>) : {};
   return (
     <>
       <div className="kpis">
@@ -992,16 +1027,16 @@ function OpsBody({ data, currency }: { data: Record<string, unknown>; currency: 
 }
 
 function ForecastBody({ data }: { data: Record<string, unknown> }) {
-  const demand = data.demand as { history: number[]; forecast: number[]; lower: number[]; upper: number[]; method: string };
-  const dates = (data.dates as string[]) ?? [];
+  const demand = data.demand as { history: number[]; forecast: number[]; lower: number[]; upper: number[]; method: string } | undefined;
+  const dates = Array.isArray(data.dates) ? (data.dates as string[]) : [];
   return (
     <>
-      <Chip tone="info">Estimated · {String(data.method)}</Chip>
+      <Chip tone="info">Estimated · {String(data.method ?? 'statistical')}</Chip>
       <p className="muted">{String(data.disclaimer ?? '')}</p>
       <div className="panel">
         <h3>Ride demand forecast</h3>
-        {demand && (
-          <LineBand labels={dates} history={demand.history} forecast={demand.forecast} lower={demand.lower} upper={demand.upper} />
+        {demand && Array.isArray(demand.history) && Array.isArray(demand.forecast) && (
+          <LineBand labels={dates} history={demand.history} forecast={demand.forecast} lower={demand.lower ?? []} upper={demand.upper ?? []} />
         )}
       </div>
     </>
@@ -1009,7 +1044,7 @@ function ForecastBody({ data }: { data: Record<string, unknown> }) {
 }
 
 function PromoBody({ data, currency }: { data: Record<string, unknown>; currency: string }) {
-  const campaigns = (data.campaigns as Array<Record<string, unknown>>) ?? [];
+  const campaigns = Array.isArray(data.campaigns) ? (data.campaigns as Array<Record<string, unknown>>) : [];
   return (
     <div className="panel table-wrap">
       <h3>Campaign comparison</h3>
@@ -1042,17 +1077,17 @@ function PromoBody({ data, currency }: { data: Record<string, unknown>; currency
 }
 
 function RatingsBody({ data, groupBy }: { data: Record<string, unknown>; groupBy: string }) {
-  const k = (data.kpis as Record<string, number>) ?? {};
-  const dist = (data.distribution as Array<{ stars: number; value: number }>) ?? [];
-  const lowest = (data.lowestRated as Array<Record<string, unknown>>) ?? [];
-  const trend = (data.trend as Array<{ date: string; avg: number }>) ?? [];
+  const kEntries = flatKpiEntries(data.kpis);
+  const dist = Array.isArray(data.distribution) ? (data.distribution as Array<{ stars: number; value: number }>) : [];
+  const lowest = Array.isArray(data.lowestRated) ? (data.lowestRated as Array<Record<string, unknown>>) : [];
+  const trend = Array.isArray(data.trend) ? (data.trend as Array<{ date: string; avg: number }>) : [];
   return (
     <>
       <div className="kpis">
-        {Object.entries(k).map(([key, v]) => (
+        {kEntries.map(([key, v]) => (
           <div className="kpi" key={key}>
             <div className="label">{labelize(key)}</div>
-            <div className="value">{v}</div>
+            <div className="value">{String(v)}</div>
           </div>
         ))}
       </div>
@@ -1094,16 +1129,16 @@ function RatingsBody({ data, groupBy }: { data: Record<string, unknown>; groupBy
 }
 
 function SafetyBody({ data, groupBy }: { data: Record<string, unknown>; groupBy: string }) {
-  const k = (data.kpis as Record<string, number>) ?? {};
-  const trend = (data.trend as Array<{ date: string; cases: number }>) ?? [];
+  const kEntries = flatKpiEntries(data.kpis);
+  const trend = Array.isArray(data.trend) ? (data.trend as Array<{ date: string; cases: number }>) : [];
   return (
     <>
       <p className="muted">{String(data.note ?? '')}</p>
       <div className="kpis">
-        {Object.entries(k).map(([key, v]) => (
+        {kEntries.map(([key, v]) => (
           <div className="kpi" key={key}>
             <div className="label">{labelize(key)}</div>
-            <div className="value">{v}</div>
+            <div className="value">{String(v)}</div>
           </div>
         ))}
       </div>

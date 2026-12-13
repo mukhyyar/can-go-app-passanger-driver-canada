@@ -262,5 +262,64 @@ describe('Admin Analytics Filtering & Granularity', () => {
       expect(baseRequests?.value).not.toBe(monthRequests?.value);
       await service.onModuleDestroy();
     });
+
+    it('returns tab-matching KPI & chart schemas from demoSection for every section', async () => {
+      const prisma = makeMockPrisma();
+      const service = new AdminAnalyticsService(prisma, makeConfig());
+      const q = parseAnalyticsQuery({ demo: '1', range: '7d' });
+
+      const pax = (await service.section('passengers', q, ['*'])) as {
+        kpis: Record<string, unknown>;
+        growth: unknown[];
+        segments: unknown[];
+        frequency: unknown[];
+        spendDistribution: unknown[];
+      };
+      expect(Array.isArray(pax.kpis)).toBe(false);
+      for (const val of Object.values(pax.kpis)) {
+        expect(typeof val).toBe('number');
+      }
+      expect(Array.isArray(pax.growth)).toBe(true);
+      expect(Array.isArray(pax.segments)).toBe(true);
+      expect(Array.isArray(pax.frequency)).toBe(true);
+      expect(Array.isArray(pax.spendDistribution)).toBe(true);
+
+      const rides = (await service.section('rides', q, ['*'])) as {
+        kpis: unknown[];
+        byDay: unknown[];
+      };
+      expect(Array.isArray(rides.kpis)).toBe(true);
+      expect(rides.kpis.length).toBeGreaterThan(0);
+      expect(Array.isArray(rides.byDay)).toBe(true);
+
+      const rev = (await service.section('revenue', q, ['*'])) as {
+        kpis: unknown[];
+        series: unknown[];
+        stacked: unknown[];
+        breakdown: unknown[];
+      };
+      expect(Array.isArray(rev.kpis)).toBe(true);
+      expect(Array.isArray(rev.series)).toBe(true);
+      expect(Array.isArray(rev.stacked)).toBe(true);
+      expect(Array.isArray(rev.breakdown)).toBe(true);
+
+      for (const flatTab of [
+        'drivers',
+        'payments',
+        'cancellations',
+        'ratings',
+        'safety',
+      ]) {
+        const res = (await service.section(flatTab, q, ['*'])) as {
+          kpis: Record<string, unknown>;
+        };
+        expect(Array.isArray(res.kpis)).toBe(false);
+        for (const val of Object.values(res.kpis)) {
+          expect(['number', 'string']).toContain(typeof val);
+        }
+      }
+
+      await service.onModuleDestroy();
+    });
   });
 });

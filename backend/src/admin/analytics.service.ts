@@ -3430,6 +3430,9 @@ export class AdminAnalyticsService implements OnModuleDestroy {
   ) {
     const overview = this.demoOverview(resolved, q);
     if (section === 'overview') return overview;
+    if (section === 'live') {
+      return { live: overview.live, lastUpdated: overview.lastUpdated };
+    }
     const hours = Array.from({ length: 24 }, (_, hour) => ({
       hour,
       value: Math.round(seeded(`h${hour}`, 4, 40)),
@@ -3437,9 +3440,15 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     const base = {
       demo: true,
       empty: false,
+      currency: overview.currency,
       range: this.rangeMeta(resolved, q),
       lastUpdated: new Date().toISOString(),
     };
+    const totalRides = overview.trend.reduce((s, t) => s + t.rides, 0);
+    const totalCompleted = overview.trend.reduce((s, t) => s + t.completed, 0);
+    const totalGmv = round2(overview.trend.reduce((s, t) => s + t.gmv, 0));
+    const totalNet = round2(overview.trend.reduce((s, t) => s + t.net, 0));
+
     if (section === 'forecast') {
       const demand = linearForecast(
         overview.trend.map((t) => t.rides),
@@ -3468,7 +3477,349 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         ),
       };
     }
-    return { ...base, ...overview, byHour: hours, kpis: overview.kpis };
+
+    if (section === 'rides') {
+      const requestsCard = overview.kpis.business.find((k) => k.key === 'requests');
+      const completedCard = overview.kpis.business.find((k) => k.key === 'completed');
+      const peak = hours.reduce((a, b) => (b.value > a.value ? b : a), hours[0]);
+      return {
+        ...base,
+        kpis: [
+          ...(requestsCard ? [requestsCard] : []),
+          ...(completedCard ? [completedCard] : []),
+          ...overview.kpis.operations.slice(0, 2),
+        ],
+        funnel: overview.funnel,
+        byHour: hours,
+        byDay: overview.trend,
+        byStatus: [
+          { label: 'COMPLETED', value: totalCompleted },
+          {
+            label: 'PASSENGER_CANCELLED',
+            value: Math.round(totalRides * 0.088),
+          },
+          {
+            label: 'DRIVER_CANCELLED',
+            value: Math.round(totalRides * 0.041),
+          },
+        ],
+        byVehicle: [
+          { label: 'economy', value: Math.round(totalRides * 0.48) },
+          { label: 'comfort', value: Math.round(totalRides * 0.34) },
+          { label: 'suv', value: Math.round(totalRides * 0.18) },
+        ],
+        byZone: [
+          {
+            zone: 'Toronto Pearson (YYZ)',
+            requests: Math.round(totalRides * 0.42),
+          },
+          {
+            zone: 'Downtown Toronto',
+            requests: Math.round(totalRides * 0.35),
+          },
+          {
+            zone: 'Calgary Airport (YYC)',
+            requests: Math.round(totalRides * 0.23),
+          },
+        ],
+        peak: {
+          hour: peak.hour,
+          requests: peak.value,
+          note: `Peak demand at ${String(peak.hour).padStart(2, '0')}:00 (demo data).`,
+        },
+      };
+    }
+
+    if (section === 'revenue') {
+      return {
+        ...base,
+        kpis: overview.kpis.business,
+        series: overview.trend,
+        stacked: overview.trend.map((s) => ({
+          date: s.date,
+          commission: s.net,
+          driver: round2(Math.max(0, s.gmv - s.net)),
+        })),
+        breakdown: [
+          { label: 'Gross Fare', value: totalGmv },
+          { label: 'Platform Commission', value: round2(totalNet * 1.06) },
+          { label: 'Driver Earnings', value: -round2(totalGmv - totalNet) },
+          { label: 'Net Revenue', value: totalNet },
+        ],
+      };
+    }
+
+    if (section === 'passengers') {
+      return {
+        ...base,
+        kpis: {
+          totalRegistered: 12840,
+          newRegistrations: Math.max(1, Math.round(totalRides * 0.12)),
+          activePassengers: Math.max(1, Math.round(totalRides * 0.68)),
+          firstTimeRiders: Math.max(1, Math.round(totalRides * 0.22)),
+          returningRiders: Math.max(1, Math.round(totalRides * 0.46)),
+          repeatRideRate: 67.6,
+          avgRidesPerPassenger: 2.8,
+          averageSpend: totalRides ? round2(totalGmv / totalRides) : 0,
+          lifetimeValue: 184.5,
+          cancellationRate: 8.8,
+        },
+        growth: overview.trend.map((t) => ({
+          date: t.date,
+          new: Math.max(1, Math.round(t.rides * 0.14)),
+          drivers: Math.max(0, Math.round(t.rides * 0.03)),
+        })),
+        segments: [
+          { key: 'new', label: 'New', value: Math.max(1, Math.round(totalRides * 0.22)) },
+          { key: 'active', label: 'Active', value: Math.max(1, Math.round(totalRides * 0.48)) },
+          { key: 'returning', label: 'Returning', value: Math.max(1, Math.round(totalRides * 0.3)) },
+        ],
+        frequency: [
+          { label: '1', value: Math.max(1, Math.round(totalRides * 0.35)) },
+          { label: '2–3', value: Math.max(1, Math.round(totalRides * 0.4)) },
+          { label: '4–7', value: Math.max(1, Math.round(totalRides * 0.25)) },
+        ],
+        spendDistribution: [
+          { label: '<20', value: Math.max(1, Math.round(totalRides * 0.18)) },
+          { label: '20–80', value: Math.max(1, Math.round(totalRides * 0.52)) },
+          { label: '80–200', value: Math.max(1, Math.round(totalRides * 0.22)) },
+          { label: '200+', value: Math.max(1, Math.round(totalRides * 0.08)) },
+        ],
+        registrationToFirstRide: {
+          registered: 120,
+          firstRide: 84,
+          conversionPct: 70,
+        },
+      };
+    }
+
+    if (section === 'drivers') {
+      return {
+        ...base,
+        notes: { onlineHours: 'Demo data estimates.' },
+        kpis: {
+          totalDrivers: 860,
+          approvedDrivers: 690,
+          pendingDrivers: 112,
+          suspendedDrivers: 58,
+          onlineDrivers: overview.live.onlineDrivers,
+          activeDrivers: Math.max(1, Math.round(totalRides * 0.08)),
+          driversOnTrip: overview.live.driversOnTrip,
+          driversAvailable: overview.live.availableDrivers,
+          utilizationRate: 57.1,
+          acceptanceRate: 91.2,
+          cancellationRate: 4.1,
+          completionRate: 95.9,
+          averageRating: 4.8,
+          averageEarnings: totalCompleted
+            ? round2((totalGmv * 0.85) / Math.max(1, Math.round(totalRides * 0.08)))
+            : 0,
+        },
+        activityByHour: hours,
+        earningsDistribution: [
+          { bucket: '0–50', value: 14 },
+          { bucket: '50–150', value: 28 },
+          { bucket: '150–400', value: 42 },
+          { bucket: '400+', value: 19 },
+        ],
+        ratingDistribution: [5, 4, 3, 2, 1].map((stars) => ({
+          stars,
+          value: stars === 5 ? 84 : stars === 4 ? 19 : stars === 3 ? 5 : 2,
+        })),
+        topDrivers: [],
+      };
+    }
+
+    if (section === 'geography') {
+      return {
+        ...base,
+        layers: { requests: [], completed: [], drivers: [] },
+        zones: [
+          {
+            zone: 'Toronto Pearson (YYZ)',
+            requests: Math.round(totalRides * 0.42),
+            completed: Math.round(totalCompleted * 0.44),
+            drivers: 48,
+            avgEta: 6.2,
+            revenue: round2(totalGmv * 0.45),
+            cancellationPct: 6.4,
+          },
+          {
+            zone: 'Downtown Toronto',
+            requests: Math.round(totalRides * 0.35),
+            completed: Math.round(totalCompleted * 0.34),
+            drivers: 39,
+            avgEta: 5.1,
+            revenue: round2(totalGmv * 0.33),
+            cancellationPct: 8.2,
+          },
+        ],
+      };
+    }
+
+    if (section === 'cancellations') {
+      return {
+        ...base,
+        kpis: {
+          overallCancellationRate: 12.9,
+          passengerCancellationRate: 8.8,
+          driverCancellationRate: 4.1,
+          unfulfilledRate: 2.1,
+        },
+        passengerReasons: [
+          { reason: 'Changed plans', n: 18 },
+          { reason: 'Long wait time', n: 11 },
+        ],
+        driverReasons: [
+          { reason: 'Traffic delay', n: 9 },
+          { reason: 'Passenger no-show', n: 6 },
+        ],
+        byHour: hours,
+        highCancelDrivers: [],
+        highPassengers: [],
+      };
+    }
+
+    if (section === 'payments') {
+      const cardRides = Math.round(totalCompleted * 0.92);
+      const cashRides = Math.max(0, totalCompleted - cardRides);
+      return {
+        ...base,
+        kpis: {
+          totalPayments: totalCompleted,
+          successful: Math.round(totalCompleted * 0.964),
+          failed: Math.round(totalCompleted * 0.021),
+          pending: Math.round(totalCompleted * 0.015),
+          refunded: Math.max(0, Math.round(totalCompleted * 0.01)),
+          successRate: 96.4,
+          failureRate: 2.1,
+          cashRides,
+          cardRides,
+          walletRides: 0,
+          volume: totalGmv,
+          refundAmount: round2(totalNet * 0.06),
+        },
+        volume: overview.trend.map((t) => ({ date: t.date, gmv: t.gmv })),
+        methodDistribution: [
+          {
+            provider: 'stripe',
+            _count: { _all: cardRides },
+            _sum: { amount: totalGmv },
+          },
+          ...(cashRides > 0
+            ? [
+                {
+                  provider: 'cash',
+                  _count: { _all: cashRides },
+                  _sum: { amount: 0 },
+                },
+              ]
+            : []),
+        ],
+      };
+    }
+
+    if (section === 'retention') {
+      return {
+        ...base,
+        d1: '62%',
+        d7: '44%',
+        d30: '31%',
+        churn: '14%',
+        reactivation: '9%',
+        weekly: [
+          { cohort: '2026-10-26', users: 120, weeks: [100, 68, 52, 44, 38] },
+        ],
+        monthly: [
+          { cohort: '2026-09', users: 410, weeks: [100, 58, 45, 39, 34] },
+        ],
+      };
+    }
+
+    if (section === 'funnel') {
+      return {
+        ...base,
+        funnel: overview.funnel,
+        marketplaceNote: 'Demo marketplace conversion funnel.',
+      };
+    }
+
+    if (section === 'operations') {
+      return {
+        ...base,
+        live: overview.live,
+        heatmap: {
+          cells: [],
+          metrics: ['requests', 'revenue', 'supply', 'cancelPct', 'eta'],
+        },
+        demandVsSupplyByHour: hours.map((h) => ({
+          hour: h.hour,
+          demand: h.value,
+          supply: Math.max(1, Math.round(h.value * 0.85)),
+          ratio: 1.18,
+        })),
+        critical: [],
+      };
+    }
+
+    if (section === 'promotions') {
+      return {
+        ...base,
+        campaigns: [
+          {
+            code: 'WELCOME10',
+            issued: 250,
+            redeemed: 112,
+            redemptionRate: 44.8,
+            discountCost: 1120,
+            ridesGenerated: 112,
+            newUsers: 86,
+            revenue: 3920,
+            cpa: 13.02,
+          },
+        ],
+      };
+    }
+
+    if (section === 'ratings') {
+      return {
+        ...base,
+        kpis: {
+          avgDriverRating: 4.8,
+          avgPassengerRating: 4.9,
+          fiveStarPct: 82,
+          oneStarPct: 2,
+          complaints: 3,
+          supportCases: 3,
+        },
+        distribution: [5, 4, 3, 2, 1].map((stars) => ({
+          stars,
+          value: stars === 5 ? 84 : stars === 4 ? 19 : stars === 3 ? 5 : 2,
+        })),
+        trend: overview.trend.map((t) => ({ date: t.date, avg: 4.8 })),
+        lowestRated: [],
+      };
+    }
+
+    if (section === 'safety') {
+      return {
+        ...base,
+        note: 'Demo counts only.',
+        kpis: {
+          sosEvents: 0,
+          safetyReports: 1,
+          reportedTrips: 2,
+          driverComplaints: 1,
+          passengerComplaints: 1,
+          suspiciousActivity: 0,
+          accountSuspensions: 0,
+          fraudFlags: 0,
+        },
+        trend: overview.trend.map((t) => ({ date: t.date, cases: 0 })),
+      };
+    }
+
+    return overview;
   }
 }
 
