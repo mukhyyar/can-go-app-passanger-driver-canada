@@ -68,20 +68,27 @@ class GtAvatarEditFlow {
               ),
               const SizedBox(height: 8),
               ListTile(
-                leading: const Icon(Icons.photo_camera_outlined,
-                    color: GtColors.brand),
+                leading: const Icon(
+                  Icons.photo_camera_outlined,
+                  color: GtColors.brand,
+                ),
                 title: const Text('Camera'),
                 onTap: () => Navigator.pop(ctx, _SheetAction.camera),
               ),
               ListTile(
-                leading: const Icon(Icons.photo_library_outlined,
-                    color: GtColors.brand),
+                leading: const Icon(
+                  Icons.photo_library_outlined,
+                  color: GtColors.brand,
+                ),
                 title: const Text('Gallery'),
                 onTap: () => Navigator.pop(ctx, _SheetAction.gallery),
               ),
               if (hasExistingPhoto)
                 ListTile(
-                  leading: const Icon(Icons.delete_outline, color: GtColors.brand),
+                  leading: const Icon(
+                    Icons.delete_outline,
+                    color: GtColors.brand,
+                  ),
                   title: const Text('Remove photo'),
                   onTap: () => Navigator.pop(ctx, _SheetAction.remove),
                 ),
@@ -174,7 +181,8 @@ class GtAvatarEditFlow {
   static String _permissionMessage(PlatformException e, ImageSource source) {
     final code = (e.code).toLowerCase();
     final details = '${e.message ?? ''} ${e.details ?? ''}'.toLowerCase();
-    final denied = code.contains('permission') ||
+    final denied =
+        code.contains('permission') ||
         details.contains('permission') ||
         details.contains('denied') ||
         code == 'camera_access_denied' ||
@@ -304,9 +312,9 @@ class _AvatarCropScreenState extends State<_AvatarCropScreen> {
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
