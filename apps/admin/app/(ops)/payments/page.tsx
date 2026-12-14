@@ -8,7 +8,16 @@ import { DataGrid } from '../../../components/data-grid';
 import type { GridColumn } from '../../../lib/grid';
 import { shortId } from '../../../lib/users';
 
-const FILTERS = ['ALL', 'succeeded', 'pending', 'failed', 'requires_payment_method', 'canceled'] as const;
+const FILTERS = [
+  'ALL',
+  'succeeded',
+  'partially_refunded',
+  'refunded',
+  'pending',
+  'failed',
+  'requires_payment_method',
+  'canceled',
+] as const;
 
 export default function PaymentsPage() {
   const router = useRouter();
@@ -61,6 +70,28 @@ export default function PaymentsPage() {
       render: (r) => {
         const n = Number(r.refundedTotal ?? 0);
         return n > 0 ? money(n, String(r.currency || 'CAD')) : <span className="muted">—</span>;
+      },
+    },
+    {
+      key: 'driverNetEarning',
+      label: 'Driver Net',
+      type: 'number',
+      align: 'right',
+      render: (r) => {
+        if (r.captured === false) return <span className="muted">Unpaid</span>;
+        const val = Number(r.driverNetEarning ?? 0);
+        return val > 0 ? money(val, String(r.currency || 'CAD')) : <span className="muted">—</span>;
+      },
+    },
+    {
+      key: 'canRideRevenue',
+      label: 'CAN-RIDE Net',
+      type: 'number',
+      align: 'right',
+      render: (r) => {
+        if (r.captured === false) return <span className="muted">—</span>;
+        const val = Number(r.canRideRevenue ?? 0);
+        return <strong>{money(val, String(r.currency || 'CAD'))}</strong>;
       },
     },
     {

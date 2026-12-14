@@ -1585,6 +1585,161 @@ export class DriverWalletService {
     return { credited, matured: matured.length, anomalies };
   }
 
+  /** Admin: list all drivers with synced wallet balances and summary totals. */
+  async adminListDriverWallets(opts?: { reconcile?: boolean }) {
+    const currency = this.walletCurrency();
+    const now = await this.dbNow();
+
+    const [drivers, completedGroups, holdGroups] = await Promise.all([
+      this.prisma.driverProfile.findMany({
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          fullName: true,
+          userId: true,
+          approvalStatus: true,
+          isActivated: true,
+          user: { select: { email: true, phoneE164: true } },
+        },
+      }),
+      this.prisma.ride.groupBy({
+        by: ['assignedDriverId'],
+        where: {
+          status: RideStatus.COMPLETED,
+          assignedDriverId: { not: null },
+        },
+        _count: { _all: true },
+      }),
+      this.prisma.driverWalletEntry.groupBy({
+        by: ['driverId'],
+        where: {
+          currency,
+          type: WalletEntryType.EARNING,
+          direction: WalletDirection.CREDIT,
+          status: { in: [WalletEntryStatus.PENDING, WalletEntryStatus.POSTED] },
+          availableAt: { gt: now },
+        },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const completedMap = new Map<string, number>();
+    for (const g of completedGroups) {
+      if (g.assignedDriverId) {
+        completedMap.set(g.assignedDriverId, g._count._all);
+      }
+    }
+    const holdCountMap = new Map<string, number>();
+    for (const g of holdGroups) {
+      holdCountMap.set(g.driverId, g._count._all);
+    }
+
+    if (opts?.reconcile !== false) {
+      for (const [driverId, count] of completedMap.entries()) {
+        if (count > 0) {
+          await this.reconcileDriverCompletedRides(driverId);
+        }
+      }
+    }
+
+    const items: Array<{
+      driverId: string;
+      userId: string;
+      fullName: string;
+      email: string | null;
+      phoneE164: string | null;
+      approvalStatus: DriverApprovalStatus;
+      isActivated: boolean;
+      completedTrips: number;
+      onHoldCount: number;
+      currency: string;
+      balance: string;
+      available: string;
+      pending: string;
+      processingPayouts: string;
+      lifetimeEarned: string;
+      lifetimePaidOut: string;
+      nextAvailableAt: string | null;
+      _sortBalance: number;
+      _sortEarned: number;
+    }> = [];
+
+    const chunkSize = 15;
+    for (let i = 0; i < drivers.length; i += chunkSize) {
+      const slice = drivers.slice(i, i + chunkSize);
+      const batch = await Promise.all(
+        slice.map(async (dr) => {
+          const balances = await this.computeBalances(dr.id, currency, undefined, now);
+          const totalBal = balances.available.plus(balances.pending);
+          return {
+            driverId: dr.id,
+            userId: dr.userId,
+            fullName: dr.fullName,
+            email: dr.user?.email ?? null,
+            phoneE164: dr.user?.phoneE164 ?? null,
+            approvalStatus: dr.approvalStatus,
+            isActivated: dr.isActivated,
+            completedTrips: completedMap.get(dr.id) ?? 0,
+            onHoldCount: holdCountMap.get(dr.id) ?? 0,
+            currency,
+            balance: moneyToString(totalBal, currency),
+            available: moneyToString(balances.available, currency),
+            pending: moneyToString(balances.pending, currency),
+            processingPayouts: moneyToString(balances.processingPayouts, currency),
+            lifetimeEarned: moneyToString(balances.lifetimeEarned, currency),
+            lifetimePaidOut: moneyToString(balances.lifetimePaidOut, currency),
+            nextAvailableAt: balances.nextAvailableAt?.toISOString() ?? null,
+            _sortBalance: Number(totalBal.toFixed(2)),
+            _sortEarned: Number(balances.lifetimeEarned.toFixed(2)),
+          };
+        }),
+      );
+      items.push(...batch);
+    }
+
+    items.sort(
+      (a, b) =>
+        b._sortBalance - a._sortBalance ||
+        b._sortEarned - a._sortEarned ||
+        b.completedTrips - a.completedTrips ||
+        (a.fullName || '').localeCompare(b.fullName || ''),
+    );
+
+    let totalBalance = moneyZero();
+    let totalAvailable = moneyZero();
+    let totalPending = moneyZero();
+    let totalLifetimeEarned = moneyZero();
+    let totalPaidOut = moneyZero();
+    let driversWithBalance = 0;
+    let totalOnHoldEntries = 0;
+
+    const cleanItems = items.map(({ _sortBalance, _sortEarned, ...row }) => {
+      if (_sortBalance > 0) driversWithBalance += 1;
+      totalBalance = totalBalance.plus(d(row.balance));
+      totalAvailable = totalAvailable.plus(d(row.available));
+      totalPending = totalPending.plus(d(row.pending));
+      totalLifetimeEarned = totalLifetimeEarned.plus(d(row.lifetimeEarned));
+      totalPaidOut = totalPaidOut.plus(d(row.lifetimePaidOut));
+      totalOnHoldEntries += row.onHoldCount;
+      return row;
+    });
+
+    return {
+      currency,
+      summary: {
+        totalDrivers: cleanItems.length,
+        driversWithBalance,
+        totalBalance: moneyToString(totalBalance, currency),
+        totalAvailable: moneyToString(totalAvailable, currency),
+        totalPending: moneyToString(totalPending, currency),
+        totalLifetimeEarned: moneyToString(totalLifetimeEarned, currency),
+        totalPaidOut: moneyToString(totalPaidOut, currency),
+        totalOnHoldEntries,
+      },
+      items: cleanItems,
+    };
+  }
+
   /** Admin: list wallet ledger entries with filters. */
   async adminListEntries(query: {
     status?: string;

@@ -439,7 +439,28 @@ export class AdminOpsController {
   @Get('finance/overview')
   @RequirePermission('finance.view')
   finance(@Query('range') range?: string) {
-    return this.ops.financeOverview(range ?? '30d');
+    return this.ops.financeOverview(range ?? 'all');
+  }
+
+  @Get('finance/commission')
+  @RequirePermission('finance.view')
+  financeCommission(@Query('range') range?: string) {
+    return this.ops.financeCommission(range ?? 'all');
+  }
+
+  @Get('finance/reconciliation')
+  @RequirePermission('finance.view')
+  financeReconciliation(@Query('range') range?: string) {
+    return this.ops.financeReconciliation(range ?? 'all');
+  }
+
+  @Post('finance/reconcile-wallets')
+  @RequirePermission('finance.wallet_manage')
+  reconcileFinanceWallets(
+    @CurrentUser() user: AuthUser,
+    @Req() req: { ip?: string },
+  ) {
+    return this.ops.reconcileAllWallets(user.id, req.ip);
   }
 
   @Get('payments')
@@ -473,8 +494,8 @@ export class AdminOpsController {
 
   @Get('earnings')
   @RequirePermission('finance.view')
-  earnings() {
-    return this.ops.earnings();
+  earnings(@Query('range') range?: string) {
+    return this.ops.earnings(range ?? 'all');
   }
 
   /** Queue of driver bank / payout details awaiting (or already) reviewed. */
@@ -518,6 +539,14 @@ export class AdminOpsController {
       holdOnly: holdOnly === '1' || holdOnly === 'true',
       cursor,
       limit: limit ? parseInt(limit, 10) : undefined,
+    });
+  }
+
+  @Get('wallet/drivers')
+  @RequirePermission('finance.view')
+  walletDrivers(@Query('reconcile') reconcile?: string) {
+    return this.wallet.adminListDriverWallets({
+      reconcile: reconcile !== 'false',
     });
   }
 

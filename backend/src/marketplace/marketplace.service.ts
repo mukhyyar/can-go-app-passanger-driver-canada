@@ -4685,7 +4685,14 @@ export class MarketplaceService {
         ? (ride.priceSnapshot as Record<string, unknown>)
         : {});
 
-    const rawFare = snap.subtotal ?? snap.bidAmount ?? snap.driverEarning ?? 0;
+    const rawFare =
+      snap.subtotal ??
+      snap.bidAmount ??
+      (snap.driverEarning != null && snap.driverCommission != null
+        ? Number(snap.driverEarning) + Number(snap.driverCommission)
+        : snap.driverEarning != null && snap.platformFee != null
+          ? Number(snap.driverEarning) + Number(snap.platformFee)
+          : (snap.driverEarning ?? 0));
     const rideFare =
       typeof rawFare === 'number'
         ? rawFare
@@ -4794,6 +4801,7 @@ export class MarketplaceService {
         taxes: new Prisma.Decimal(taxes),
         tipAmount: new Prisma.Decimal(tipAmount),
         canRideGrossRevenue: new Prisma.Decimal(canRideGrossRevenue),
+        canRideNetRevenue: new Prisma.Decimal(canRideGrossRevenue),
         currency: (ride.currency || 'CAD').toUpperCase(),
         driverPayoutStatus: DriverPayoutStatus.REQUESTED,
         stripeTransferGroup: transferGroup,

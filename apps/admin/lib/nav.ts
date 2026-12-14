@@ -26,6 +26,21 @@ export function isNavActive(
     if (pathname !== '/') return false;
   } else if (pathname !== hrefPath && !pathname.startsWith(`${hrefPath}/`)) {
     return false;
+  } else if (pathname !== hrefPath) {
+    // Avoid highlighting a parent nav link (e.g. `/finance` or `/drivers`)
+    // when a dedicated sibling nav item owns a more specific subpath (`/finance/commission`).
+    const moreSpecificSibling = NAV.some((g) =>
+      g.items.some((item) => {
+        if (item.href === href) return false;
+        const otherPath = new URL(item.href, 'http://local').pathname;
+        return (
+          otherPath.length > hrefPath.length &&
+          otherPath.startsWith(`${hrefPath}/`) &&
+          (pathname === otherPath || pathname.startsWith(`${otherPath}/`))
+        );
+      }),
+    );
+    if (moreSpecificSibling) return false;
   }
 
   if (hrefKeys.length > 0) {
@@ -122,8 +137,8 @@ export const NAV: NavGroup[] = [
       { href: '/earnings', label: 'Driver Earnings', permission: 'finance.view' },
       { href: '/wallet', label: 'Driver Wallet', permission: 'finance.view' },
       { href: '/payouts', label: 'Payout Reviews', permission: 'finance.payout_review' },
-      { href: '/finance#commission', label: 'Commission', permission: 'finance.view' },
-      { href: '/finance#recon', label: 'Reconciliation', permission: 'finance.view' },
+      { href: '/finance/commission', label: 'Commission', permission: 'finance.view' },
+      { href: '/finance/reconciliation', label: 'Reconciliation', permission: 'finance.view' },
     ],
   },
   {

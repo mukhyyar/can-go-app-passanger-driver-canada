@@ -27,8 +27,13 @@ export type PaymentDetail = {
   metaJson?: unknown;
   createdAt: string;
   updatedAt: string;
+  captured?: boolean;
+  netCollected?: number;
   refundedTotal: number;
   refundableRemaining: number;
+  recognizedDriverNet?: number;
+  recognizedCanRideNet?: number;
+  resolvedFinancial?: Record<string, unknown> | null;
   refunds: Array<{
     id: string;
     amount: number | string;
@@ -144,7 +149,19 @@ export function PaymentWorkspace({
   const remaining = n(data.refundableRemaining);
   const refunded = n(data.refundedTotal);
   const ride = data.ride;
-  const financial = ride?.financial ?? null;
+  const financial = data.resolvedFinancial ?? ride?.financial ?? null;
+  const isCaptured = data.captured ?? /succeed|captur|refund/i.test(String(data.status || ''));
+  const netCollected = data.netCollected ?? (isCaptured ? remaining : 0);
+  const recognizedDriverNet =
+    data.recognizedDriverNet ??
+    (isCaptured && remaining > 0 && financial?.driverNetEarning != null
+      ? n(financial.driverNetEarning)
+      : 0);
+  const recognizedCanRideNet =
+    data.recognizedCanRideNet ??
+    (isCaptured && financial?.canRideNetRevenue != null
+      ? n(financial.canRideNetRevenue)
+      : 0);
   const stripeUrl =
     String(data.provider || '')
       .toLowerCase()
@@ -339,22 +356,8 @@ export function PaymentWorkspace({
           <span className="value">{money(refunded, currency)}</span>
         </div>
         <div className="pay-kpi">
-          <span className="label">Remaining</span>
-          <span className="value">{money(remaining, currency)}</span>
-        </div>
-        <div className="pay-kpi">
-          <span className="label">Online</span>
-          <span className="value">
-            {data.onlineAmount != null ? money(n(data.onlineAmount), currency) : '—'}
-          </span>
-        </div>
-        <div className="pay-kpi">
-          <span className="label">Cash</span>
-          <span className="value">
-            {data.cashAmount != null
-              ? money(n(data.cashAmount), data.cashCurrency || currency)
-              : '—'}
-          </span>
+          <span className="label">Net collected</span>
+          <span className="value">{money(netCollected, currency)}</span>
         </div>
         <div className="pay-kpi">
           <span className="label">Marketplace fee</span>
@@ -363,14 +366,42 @@ export function PaymentWorkspace({
           </span>
         </div>
         <div className="pay-kpi">
-          <span className="label">Driver net</span>
+          <span className="label">Driver commission</span>
           <span className="value">
-            {financial?.driverNetEarning != null
-              ? money(n(financial.driverNetEarning), currency)
+            {financial?.driverCommission != null
+              ? money(n(financial.driverCommission), currency)
               : '—'}
           </span>
         </div>
+        <div className="pay-kpi">
+          <span className="label">Driver net</span>
+          <span className="value">
+            {financial?.driverNetEarning != null
+              ? money(isCaptured ? recognizedDriverNet : n(financial.driverNetEarning), currency)
+              : '—'}
+          </span>
+        </div>
+        <div className="pay-kpi">
+          <span className="label">CAN-RIDE net</span>
+          <span className="value">
+            {financial ? money(isCaptured ? recognizedCanRideNet : 0, currency) : '—'}
+          </span>
+        </div>
       </div>
+
+      {!isCaptured && (
+        <div
+          className="panel"
+          style={{
+            marginBottom: 12,
+            borderColor: 'var(--warn, #d97706)',
+            background: 'rgba(217, 119, 6, 0.06)',
+          }}
+        >
+          <strong>Payment not captured ({data.status})</strong> — $0.00 earnings recognized. The
+          money waterfall below shows quoted ride pricing only.
+        </div>
+      )}
 
       <nav className="pay-section-nav" aria-label="Payment sections">
         {SECTIONS.map((s) => (
@@ -426,9 +457,18 @@ export function PaymentWorkspace({
         </section>
 
         <section id="waterfall" className="panel pay-section">
-          <h3>Money waterfall</h3>
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+            <h3 style={{ margin: 0 }}>Money waterfall</h3>
+            {financial?.source != null && (
+              <Chip tone={financial.source === 'ride_financial' ? 'ok' : 'info'}>
+                {financial.source === 'ride_financial'
+                  ? 'RideFinancial'
+                  : `Snapshot (${String(financial.model ?? 'legacy')})`}
+              </Chip>
+            )}
+          </div>
           {!financial ? (
-            <p className="muted">No RideFinancial record for this ride yet.</p>
+            <p className="muted">No financial snapshot recorded for this ride yet.</p>
           ) : (
             <ul className="pay-waterfall">
               <WaterfallRow label="Ride fare" value={n(financial.rideFare)} currency={currency} />
@@ -437,6 +477,13 @@ export function PaymentWorkspace({
                 value={n(financial.marketplaceFee)}
                 currency={currency}
               />
+              {financial.discounts != null && n(financial.discounts) > 0 && (
+                <WaterfallRow
+                  label="Discounts absorbed"
+                  value={-n(financial.discounts)}
+                  currency={currency}
+                />
+              )}
               <WaterfallRow
                 label={`Taxes${financial.taxJurisdiction ? ` (${String(financial.taxJurisdiction)})` : ''}`}
                 value={n(financial.taxes)}
@@ -460,8 +507,12 @@ export function PaymentWorkspace({
                 strong
               />
               <WaterfallRow
-                label="Stripe processing fee"
-                value={financial.stripeProcessingFee != null ? n(financial.stripeProcessingFee) : null}
+                label={
+                  financial.stripeProcessingFee != null
+                    ? 'Stripe processing fee'
+                    : 'Stripe processing fee (not synced)'
+                }
+                value={financial.stripeProcessingFee != null ? n(financial.stripeProcessingFee) : 0}
                 currency={currency}
               />
               <WaterfallRow
@@ -470,22 +521,28 @@ export function PaymentWorkspace({
                 currency={currency}
               />
               <WaterfallRow
-                label="CAN-RIDE net revenue"
-                value={financial.canRideNetRevenue != null ? n(financial.canRideNetRevenue) : null}
-                currency={currency}
-                strong
-              />
-              <WaterfallRow
                 label="Refund amount (ledger)"
                 value={n(financial.refundAmount)}
                 currency={currency}
               />
-              <li className="pay-waterfall-meta">
-                <span>Driver payout status</span>
-                <Chip tone={statusTone(String(financial.driverPayoutStatus ?? ''))}>
-                  {String(financial.driverPayoutStatus ?? '—')}
-                </Chip>
-              </li>
+              <WaterfallRow
+                label="CAN-RIDE net revenue"
+                value={
+                  financial.canRideNetRevenue != null
+                    ? n(financial.canRideNetRevenue)
+                    : n(financial.canRideGrossRevenue)
+                }
+                currency={currency}
+                strong
+              />
+              {financial.driverPayoutStatus != null && (
+                <li className="pay-waterfall-meta">
+                  <span>Driver payout status</span>
+                  <Chip tone={statusTone(String(financial.driverPayoutStatus))}>
+                    {String(financial.driverPayoutStatus)}
+                  </Chip>
+                </li>
+              )}
               {financial.refundReason != null && String(financial.refundReason) !== '' ? (
                 <li className="pay-waterfall-meta">
                   <span>Refund reason</span>

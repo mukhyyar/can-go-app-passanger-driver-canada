@@ -17,6 +17,9 @@ import {
   SupportCaseStatus,
   SupportCaseType,
   UserRole,
+  WalletDirection,
+  WalletEntryStatus,
+  WalletEntryType,
 } from '@prisma/client';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -43,6 +46,10 @@ import {
   startOfUtcDay,
   writeAudit,
 } from './admin.util';
+import {
+  isCapturedPaymentStatus,
+  resolveRideEconomics,
+} from './finance-math.util';
 
 const ACTIVE_TRIP: RideStatus[] = [
   RideStatus.BOOKED,
@@ -3175,89 +3182,571 @@ export class AdminOpsService {
 
   // ---------- Finance ----------
 
-  async financeOverview(range = '30d') {
+  async financeOverview(range = 'all') {
     const { start, end } = rangeStart(range);
+    const createdFilter =
+      range === 'all' ? undefined : { gte: start, lte: end };
     const [payments, completedRidesInRange] = await Promise.all([
       this.prisma.payment.findMany({
-        where: { createdAt: { gte: start, lte: end } },
+        where: createdFilter ? { createdAt: createdFilter } : undefined,
         include: {
-          ride: { select: { id: true, status: true, priceSnapshot: true } },
+          ride: {
+            select: {
+              id: true,
+              status: true,
+              priceSnapshot: true,
+              financial: true,
+            },
+          },
           refunds: true,
         },
       }),
       this.prisma.ride.findMany({
         where: {
           status: RideStatus.COMPLETED,
-          createdAt: { gte: start, lte: end },
+          ...(createdFilter ? { createdAt: createdFilter } : {}),
         },
-        select: { id: true, priceSnapshot: true },
+        select: {
+          id: true,
+          priceSnapshot: true,
+          financial: true,
+        },
       }),
     ]);
-    const succeeded = payments.filter((p) => /succeed|captur/i.test(p.status));
-    const gmv = succeeded.reduce((s, p) => s + asNum(p.amount), 0);
-    const refunds = payments.reduce(
-      (s, p) =>
-        s +
-        p.refunds
-          .filter((r) => r.status === 'succeeded')
-          .reduce((a, r) => a + asNum(r.amount), 0),
-      0,
+
+    const captured = payments.filter((p) => isCapturedPaymentStatus(p.status));
+    const grossBookingValue = round2(
+      captured.reduce((s, p) => s + asNum(p.amount), 0),
     );
-    // Deduplicate rides and only sum snapshot fields once per COMPLETED ride
-    const completedRideSnaps = new Map<string, unknown>();
+    const refunds = round2(
+      payments.reduce(
+        (s, p) =>
+          s +
+          p.refunds
+            .filter((r) => r.status === 'succeeded')
+            .reduce((a, r) => a + asNum(r.amount), 0),
+        0,
+      ),
+    );
+    const netCollected = round2(Math.max(0, grossBookingValue - refunds));
+
+    // Deduplicate completed rides and evaluate each once via canonical economics
+    const completedRideMap = new Map<
+      string,
+      {
+        priceSnapshot: unknown;
+        financial: Record<string, unknown> | null;
+      }
+    >();
     for (const r of completedRidesInRange) {
-      completedRideSnaps.set(r.id, r.priceSnapshot);
+      completedRideMap.set(r.id, {
+        priceSnapshot: r.priceSnapshot,
+        financial: (r.financial as Record<string, unknown> | null) ?? null,
+      });
     }
-    for (const p of succeeded) {
+    for (const p of captured) {
       if (p.ride?.id && p.ride.status === RideStatus.COMPLETED) {
-        completedRideSnaps.set(p.ride.id, p.ride.priceSnapshot);
+        completedRideMap.set(p.ride.id, {
+          priceSnapshot: p.ride.priceSnapshot,
+          financial:
+            (p.ride.financial as Record<string, unknown> | null) ?? null,
+        });
       }
     }
+
+    let grossRideFares = 0;
     let driverShare = 0;
-    let tax = 0;
     let passengerMarketplaceFee = 0;
     let driverCommission = 0;
+    let discounts = 0;
+    let tax = 0;
+    let gatewayFee = 0;
     let canRideGrossRevenue = 0;
-    for (const snap of completedRideSnaps.values()) {
-      driverShare += snapField(snap, 'driverEarning');
-      tax += snapField(snap, 'taxAmount') || snapField(snap, 'tax');
-      const mktFee =
-        snapField(snap, 'marketplaceFee') || snapField(snap, 'platformFee');
-      const drvComm =
-        snapField(snap, 'driverCommission') || snapField(snap, 'platformFee');
-      const returnDisc =
-        snapField(snap, 'returnDiscountAmount') ||
-        (snapField(snap, 'returnPrice') > 0
-          ? Math.round(snapField(snap, 'returnPrice') * 0.15 * 100) / 100
-          : 0);
-      const enquiryDisc = snapField(snap, 'enquiryDiscountAmount');
-      const grossRev =
-        snapField(snap, 'canRideGrossRevenue') ||
-        Math.max(0, mktFee + drvComm - returnDisc - enquiryDisc);
-      passengerMarketplaceFee += mktFee;
-      driverCommission += drvComm;
-      canRideGrossRevenue += grossRev;
+    let canRideNetRevenue = 0;
+
+    for (const r of completedRideMap.values()) {
+      const eco = resolveRideEconomics(r);
+      grossRideFares += eco.grossFare;
+      driverShare += eco.driverNetTotal;
+      passengerMarketplaceFee += eco.marketplaceFee;
+      driverCommission += eco.driverCommission;
+      discounts += eco.discounts;
+      tax += eco.taxes;
+      gatewayFee += eco.gatewayFee;
+      canRideGrossRevenue += eco.canRideGrossRevenue;
+      canRideNetRevenue += eco.canRideNetRevenue;
     }
-    const gatewayFee = 0;
+
     return {
-      range: { start, end },
+      range: { key: range, start, end },
       waterfall: {
-        grossBookingValue: round2(gmv),
+        grossBookingValue: round2(grossBookingValue),
         refunds: round2(refunds),
+        netCollected: round2(netCollected),
+        grossRideFares: round2(grossRideFares),
+        driverShare: round2(driverShare),
         passengerMarketplaceFee: round2(passengerMarketplaceFee),
         driverCommission: round2(driverCommission),
+        discounts: round2(discounts),
         canRideGrossRevenue: round2(canRideGrossRevenue),
-        driverShare: round2(driverShare),
-        gatewayFee,
+        gatewayFee: round2(gatewayFee),
         tax: round2(tax),
-        netRevenue: round2(canRideGrossRevenue - refunds),
+        netRevenue: round2(canRideNetRevenue - refunds),
       },
       counts: {
         attempts: payments.length,
-        succeeded: succeeded.length,
+        succeeded: captured.length,
+        refunded: payments.filter((p) => /refund/i.test(p.status)).length,
         failed: payments.filter((p) => /fail/i.test(p.status)).length,
+        completedRides: completedRideMap.size,
       },
     };
+  }
+
+  async financeCommission(range = 'all') {
+    const { start, end } = rangeStart(range);
+    const createdFilter =
+      range === 'all' ? undefined : { gte: start, lte: end };
+    const [rides, rules] = await Promise.all([
+      this.prisma.ride.findMany({
+        where: {
+          status: RideStatus.COMPLETED,
+          ...(createdFilter ? { createdAt: createdFilter } : {}),
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 500,
+        select: {
+          id: true,
+          createdAt: true,
+          serviceType: true,
+          currency: true,
+          assignedDriverId: true,
+          priceSnapshot: true,
+          financial: true,
+        },
+      }),
+      this.prisma.fareRule.findMany({
+        where: { isActive: true },
+        orderBy: [{ serviceType: 'asc' }, { vehicleClass: 'asc' }],
+      }),
+    ]);
+
+    const driverIds = [
+      ...new Set(
+        rides.map((r) => r.assignedDriverId).filter(Boolean) as string[],
+      ),
+    ];
+    const drivers = driverIds.length
+      ? await this.prisma.driverProfile.findMany({
+          where: { id: { in: driverIds } },
+          select: { id: true, fullName: true },
+        })
+      : [];
+    const driverNameMap = new Map(drivers.map((d) => [d.id, d.fullName]));
+
+    let totalGrossFares = 0;
+    let passengerMarketplaceFees = 0;
+    let driverCommissions = 0;
+    let totalDiscounts = 0;
+    let canRideGrossRevenue = 0;
+
+    const items = rides.map((r) => {
+      const eco = resolveRideEconomics({
+        priceSnapshot: r.priceSnapshot,
+        financial: (r.financial as Record<string, unknown> | null) ?? null,
+      });
+      totalGrossFares += eco.grossFare;
+      passengerMarketplaceFees += eco.marketplaceFee;
+      driverCommissions += eco.driverCommission;
+      totalDiscounts += eco.discounts;
+      canRideGrossRevenue += eco.canRideGrossRevenue;
+
+      return {
+        rideId: r.id,
+        publicCode: ridePublicCode(r.id),
+        createdAt: r.createdAt,
+        driverId: r.assignedDriverId,
+        driverName:
+          (r.assignedDriverId && driverNameMap.get(r.assignedDriverId)) || '—',
+        serviceType: r.serviceType,
+        currency: (r.currency || 'CAD').toUpperCase(),
+        grossFare: eco.grossFare,
+        marketplaceFee: eco.marketplaceFee,
+        driverCommission: eco.driverCommission,
+        driverCommissionRate: eco.driverCommissionRate,
+        discounts: eco.discounts,
+        driverNetTotal: eco.driverNetTotal,
+        canRideGrossRevenue: eco.canRideGrossRevenue,
+        source: eco.source,
+        model: eco.model,
+      };
+    });
+
+    const totalFaresRounded = round2(totalGrossFares);
+    const totalRevRounded = round2(canRideGrossRevenue);
+    const effectiveTakeRatePct =
+      totalFaresRounded > 0
+        ? round2((totalRevRounded / totalFaresRounded) * 100)
+        : 0;
+
+    return {
+      range: { key: range, start, end },
+      summary: {
+        completedTrips: items.length,
+        totalGrossFares: totalFaresRounded,
+        passengerMarketplaceFees: round2(passengerMarketplaceFees),
+        driverCommissions: round2(driverCommissions),
+        totalDiscounts: round2(totalDiscounts),
+        canRideGrossRevenue: totalRevRounded,
+        effectiveTakeRatePct,
+      },
+      rules: rules.map((rule) => ({
+        id: rule.id,
+        serviceType: rule.serviceType,
+        vehicleClass: rule.vehicleClass,
+        currency: rule.currency,
+        platformCommissionPct: asNum(rule.platformCommissionPct),
+        taxPct: asNum(rule.taxPct),
+      })),
+      items,
+    };
+  }
+
+  async financeReconciliation(range = 'all') {
+    const { start, end } = rangeStart(range);
+    const createdFilter =
+      range === 'all' ? undefined : { gte: start, lte: end };
+    const walletCurrency = (process.env.WALLET_CURRENCY ?? 'CAD').toUpperCase();
+
+    const [payments, completedRides, walletEntries] = await Promise.all([
+      this.prisma.payment.findMany({
+        where: createdFilter ? { createdAt: createdFilter } : undefined,
+        include: {
+          refunds: true,
+          ride: {
+            select: {
+              id: true,
+              status: true,
+              assignedDriverId: true,
+              priceSnapshot: true,
+              financial: true,
+            },
+          },
+        },
+      }),
+      this.prisma.ride.findMany({
+        where: {
+          status: RideStatus.COMPLETED,
+          ...(createdFilter ? { createdAt: createdFilter } : {}),
+        },
+        select: {
+          id: true,
+          assignedDriverId: true,
+          currency: true,
+          createdAt: true,
+          priceSnapshot: true,
+          financial: true,
+        },
+      }),
+      this.prisma.driverWalletEntry.findMany({
+        where: {
+          currency: walletCurrency,
+          type: WalletEntryType.EARNING,
+          direction: WalletDirection.CREDIT,
+          status: { in: [WalletEntryStatus.PENDING, WalletEntryStatus.POSTED] },
+        },
+        select: {
+          id: true,
+          driverId: true,
+          rideId: true,
+          amount: true,
+          status: true,
+        },
+      }),
+    ]);
+
+    const driverIds = [
+      ...new Set(
+        [
+          ...completedRides.map((r) => r.assignedDriverId),
+          ...walletEntries.map((w) => w.driverId),
+          ...payments.map((p) => p.ride?.assignedDriverId),
+        ].filter(Boolean) as string[],
+      ),
+    ];
+    const drivers = driverIds.length
+      ? await this.prisma.driverProfile.findMany({
+          where: { id: { in: driverIds } },
+          select: { id: true, fullName: true },
+        })
+      : [];
+    const driverNameMap = new Map(drivers.map((d) => [d.id, d.fullName]));
+
+    const capturedPayments = payments.filter((p) =>
+      isCapturedPaymentStatus(p.status),
+    );
+    const discrepancies: Array<{
+      id: string;
+      category:
+        | 'WALLET_SYNC'
+        | 'PAYMENT_CHARGE'
+        | 'REFUND_SYNC'
+        | 'FINANCIAL_RECORD';
+      entityType: 'RIDE' | 'PAYMENT';
+      entityId: string;
+      publicCode: string;
+      driverId: string | null;
+      driverName: string;
+      expected: number;
+      actual: number;
+      variance: number;
+      reason: string;
+    }> = [];
+
+    // Check 1: Captured Payments Net Collected vs Expected Ride Passenger Charges
+    let totalNetCollected = 0;
+    let totalExpectedPassengerCharges = 0;
+    const rideCollectedMap = new Map<
+      string,
+      { netCollected: number; refundedTotal: number; paymentId: string }
+    >();
+
+    for (const p of capturedPayments) {
+      const refunded = p.refunds
+        .filter((r) => r.status === 'succeeded')
+        .reduce((s, r) => s + asNum(r.amount), 0);
+      const net = round2(Math.max(0, asNum(p.amount) - refunded));
+      totalNetCollected += net;
+      if (p.rideId) {
+        const cur = rideCollectedMap.get(p.rideId) ?? {
+          netCollected: 0,
+          refundedTotal: 0,
+          paymentId: p.id,
+        };
+        cur.netCollected = round2(cur.netCollected + net);
+        cur.refundedTotal = round2(cur.refundedTotal + refunded);
+        rideCollectedMap.set(p.rideId, cur);
+      }
+    }
+
+    const seenPaidRides = new Set<string>();
+    for (const p of capturedPayments) {
+      if (!p.ride || seenPaidRides.has(p.ride.id)) continue;
+      seenPaidRides.add(p.ride.id);
+      const col = rideCollectedMap.get(p.ride.id);
+      if (!col || col.netCollected <= 0) continue;
+      const eco = resolveRideEconomics({
+        priceSnapshot: p.ride.priceSnapshot,
+        financial: (p.ride.financial as Record<string, unknown> | null) ?? null,
+      });
+      totalExpectedPassengerCharges += eco.passengerTotal;
+      const variance = round2(col.netCollected - eco.passengerTotal);
+      if (Math.abs(variance) > 0.05) {
+        const drvId = p.ride.assignedDriverId ?? null;
+        discrepancies.push({
+          id: `pay-${p.ride.id}`,
+          category: 'PAYMENT_CHARGE',
+          entityType: 'PAYMENT',
+          entityId: col.paymentId,
+          publicCode: ridePublicCode(p.ride.id),
+          driverId: drvId,
+          driverName: (drvId && driverNameMap.get(drvId)) || '—',
+          expected: eco.passengerTotal,
+          actual: col.netCollected,
+          variance,
+          reason: `Collected CA$${col.netCollected.toFixed(2)} vs expected ride charge CA$${eco.passengerTotal.toFixed(2)}`,
+        });
+      }
+    }
+
+    // Check 2: Completed Rides Net Driver Fare vs DriverWalletEntry Credits
+    const walletByRideId = new Map<string, number>();
+    for (const w of walletEntries) {
+      if (!w.rideId) continue;
+      walletByRideId.set(
+        w.rideId,
+        round2((walletByRideId.get(w.rideId) ?? 0) + asNum(w.amount)),
+      );
+    }
+
+    let expectedDriverWalletTotal = 0;
+    let actualDriverWalletTotal = 0;
+    let ridesWithFinancialCount = 0;
+
+    for (const r of completedRides) {
+      const eco = resolveRideEconomics({
+        priceSnapshot: r.priceSnapshot,
+        financial: (r.financial as Record<string, unknown> | null) ?? null,
+      });
+      if (r.financial) ridesWithFinancialCount += 1;
+      if (!r.assignedDriverId) continue;
+
+      expectedDriverWalletTotal += eco.driverNetFare;
+      const credited = walletByRideId.get(r.id) ?? 0;
+      actualDriverWalletTotal += credited;
+
+      const variance = round2(credited - eco.driverNetFare);
+      if (Math.abs(variance) > 0.05) {
+        discrepancies.push({
+          id: `wallet-${r.id}`,
+          category: 'WALLET_SYNC',
+          entityType: 'RIDE',
+          entityId: r.id,
+          publicCode: ridePublicCode(r.id),
+          driverId: r.assignedDriverId,
+          driverName: driverNameMap.get(r.assignedDriverId) || '—',
+          expected: eco.driverNetFare,
+          actual: credited,
+          variance,
+          reason:
+            credited === 0
+              ? 'Completed ride missing driver wallet EARNING entry'
+              : `Wallet credit CA$${credited.toFixed(2)} differs from net driver fare CA$${eco.driverNetFare.toFixed(2)}`,
+        });
+      }
+    }
+
+    // Check 4: Payment Refund Totals vs RideFinancial.refundAmount
+    let paymentRefundSum = 0;
+    let financialRefundSum = 0;
+    const seenRefundRides = new Set<string>();
+    for (const p of payments) {
+      if (!p.ride?.financial || seenRefundRides.has(p.ride.id)) continue;
+      seenRefundRides.add(p.ride.id);
+      const col = rideCollectedMap.get(p.ride.id);
+      const payRef = col?.refundedTotal ?? 0;
+      const rfRef = round2(asNum(p.ride.financial.refundAmount));
+      paymentRefundSum += payRef;
+      financialRefundSum += rfRef;
+      const variance = round2(payRef - rfRef);
+      if (Math.abs(variance) > 0.01) {
+        const drvId = p.ride.assignedDriverId ?? null;
+        discrepancies.push({
+          id: `refund-${p.ride.id}`,
+          category: 'REFUND_SYNC',
+          entityType: 'PAYMENT',
+          entityId: p.id,
+          publicCode: ridePublicCode(p.ride.id),
+          driverId: drvId,
+          driverName: (drvId && driverNameMap.get(drvId)) || '—',
+          expected: payRef,
+          actual: rfRef,
+          variance,
+          reason: `Payment refunds CA$${payRef.toFixed(2)} vs RideFinancial.refundAmount CA$${rfRef.toFixed(2)}`,
+        });
+      }
+    }
+
+    const paymentVariance = round2(
+      totalNetCollected - totalExpectedPassengerCharges,
+    );
+    const walletVariance = round2(
+      actualDriverWalletTotal - expectedDriverWalletTotal,
+    );
+    const financialMissingCount = Math.max(
+      0,
+      completedRides.length - ridesWithFinancialCount,
+    );
+    const refundVariance = round2(paymentRefundSum - financialRefundSum);
+
+    const checks = [
+      {
+        id: 'payments_vs_charges',
+        title: 'Payments vs Ride Charges',
+        expected: round2(totalExpectedPassengerCharges),
+        actual: round2(totalNetCollected),
+        variance: paymentVariance,
+        status: Math.abs(paymentVariance) <= 1 ? 'OK' : 'WARN',
+        detail: `${capturedPayments.length} captured payments (${seenPaidRides.size} rides)`,
+      },
+      {
+        id: 'rides_vs_wallets',
+        title: 'Completed Rides vs Driver Wallets',
+        expected: round2(expectedDriverWalletTotal),
+        actual: round2(actualDriverWalletTotal),
+        variance: walletVariance,
+        status: Math.abs(walletVariance) <= 0.05 ? 'OK' : 'WARN',
+        detail: `${completedRides.length} completed trips matched against driver wallet EARNING ledger`,
+      },
+      {
+        id: 'ride_financial_coverage',
+        title: 'RideFinancial Ledger Coverage',
+        expected: completedRides.length,
+        actual: ridesWithFinancialCount,
+        variance: -financialMissingCount,
+        status: financialMissingCount === 0 ? 'OK' : 'WARN',
+        detail: `${ridesWithFinancialCount} of ${completedRides.length} completed rides have persisted RideFinancial records`,
+      },
+      {
+        id: 'refund_ledger_sync',
+        title: 'Refund Ledger Sync',
+        expected: round2(paymentRefundSum),
+        actual: round2(financialRefundSum),
+        variance: refundVariance,
+        status: Math.abs(refundVariance) <= 0.01 ? 'OK' : 'WARN',
+        detail: `${seenRefundRides.size} rides with RideFinancial checked against succeeded refunds`,
+      },
+    ];
+
+    const passedChecks = checks.filter((c) => c.status === 'OK').length;
+    return {
+      range: { key: range, start, end },
+      summary: {
+        totalChecks: checks.length,
+        passedChecks,
+        warningChecks: checks.length - passedChecks,
+        discrepancyCount: discrepancies.length,
+      },
+      checks,
+      discrepancies,
+    };
+  }
+
+  async reconcileAllWallets(adminId: string, ip?: string) {
+    const completedByDriver = await this.prisma.ride.findMany({
+      where: {
+        status: RideStatus.COMPLETED,
+        assignedDriverId: { not: null },
+      },
+      distinct: ['assignedDriverId'],
+      select: { assignedDriverId: true },
+    });
+    const driverIds = completedByDriver
+      .map((r) => r.assignedDriverId)
+      .filter(Boolean) as string[];
+
+    if (!this.wallet || driverIds.length === 0) {
+      return { driversChecked: driverIds.length, entriesCreated: 0 };
+    }
+
+    const beforeCount = await this.prisma.driverWalletEntry.count({
+      where: {
+        driverId: { in: driverIds },
+        type: WalletEntryType.EARNING,
+      },
+    });
+    for (const driverId of driverIds) {
+      await this.wallet.reconcileDriverCompletedRides(driverId);
+    }
+    const afterCount = await this.prisma.driverWalletEntry.count({
+      where: {
+        driverId: { in: driverIds },
+        type: WalletEntryType.EARNING,
+      },
+    });
+    const entriesCreated = Math.max(0, afterCount - beforeCount);
+
+    await this.audit(
+      adminId,
+      'FINANCE_WALLETS_RECONCILED',
+      'DriverWalletEntry',
+      undefined,
+      {
+        ip,
+        after: { driversChecked: driverIds.length, entriesCreated },
+      },
+    );
+    return { driversChecked: driverIds.length, entriesCreated };
   }
 
   async listPayments(status?: string) {
@@ -3267,22 +3756,61 @@ export class AdminOpsService {
       take: 150,
       include: {
         ride: {
-          select: { id: true, status: true, fromLabel: true, toLabel: true },
+          select: {
+            id: true,
+            status: true,
+            fromLabel: true,
+            toLabel: true,
+            priceSnapshot: true,
+            financial: true,
+          },
         },
         refunds: true,
       },
     });
     return rows.map((p) => {
-      const refundedTotal = p.refunds
-        .filter((r) => r.status === 'succeeded')
-        .reduce((s, r) => s + asNum(r.amount), 0);
+      const refundedTotal = round2(
+        p.refunds
+          .filter((r) => r.status === 'succeeded')
+          .reduce((s, r) => s + asNum(r.amount), 0),
+      );
+      const amount = asNum(p.amount);
+      const refundableRemaining = round2(Math.max(0, amount - refundedTotal));
+      const captured = isCapturedPaymentStatus(p.status);
+      const eco = p.ride
+        ? resolveRideEconomics({
+            priceSnapshot: p.ride.priceSnapshot,
+            financial:
+              (p.ride.financial as Record<string, unknown> | null) ?? null,
+          })
+        : null;
+      const driverNetEarning =
+        captured && refundableRemaining > 0 && eco ? eco.driverNetTotal : 0;
+      const driverCommission =
+        captured && refundableRemaining > 0 && eco ? eco.driverCommission : 0;
+      const canRideRevenue =
+        captured && eco
+          ? round2(Math.max(0, eco.canRideNetRevenue - refundedTotal))
+          : 0;
+
       return {
         ...p,
         ride: p.ride
-          ? { ...p.ride, publicCode: ridePublicCode(p.ride.id) }
+          ? {
+              id: p.ride.id,
+              status: p.ride.status,
+              fromLabel: p.ride.fromLabel,
+              toLabel: p.ride.toLabel,
+              publicCode: ridePublicCode(p.ride.id),
+            }
           : null,
+        captured,
         refundedTotal,
-        refundableRemaining: Math.max(0, asNum(p.amount) - refundedTotal),
+        refundableRemaining,
+        netCollected: captured ? refundableRemaining : 0,
+        driverNetEarning,
+        driverCommission,
+        canRideRevenue,
       };
     });
   }
@@ -3356,11 +3884,59 @@ export class AdminOpsService {
       include: { actor: { select: { id: true, email: true } } },
     });
 
-    const refundedTotal = payment.refunds
-      .filter((r) => r.status === 'succeeded')
-      .reduce((s, r) => s + asNum(r.amount), 0);
+    const refundedTotal = round2(
+      payment.refunds
+        .filter((r) => r.status === 'succeeded')
+        .reduce((s, r) => s + asNum(r.amount), 0),
+    );
     const amount = asNum(payment.amount);
-    const refundableRemaining = Math.max(0, amount - refundedTotal);
+    const refundableRemaining = round2(Math.max(0, amount - refundedTotal));
+    const captured = isCapturedPaymentStatus(payment.status);
+    const netCollected = captured ? refundableRemaining : 0;
+
+    const economics = payment.ride
+      ? resolveRideEconomics({
+          priceSnapshot: payment.ride.priceSnapshot,
+          financial: (financial as Record<string, unknown> | null) ?? null,
+        })
+      : null;
+
+    const resolvedFinancial = economics
+      ? {
+          rideFare: economics.grossFare,
+          marketplaceFee: economics.marketplaceFee,
+          passengerTotalCharged: economics.passengerTotal,
+          driverCommission: economics.driverCommission,
+          driverCommissionRate: economics.driverCommissionRate,
+          driverNetEarning: economics.driverNetTotal,
+          discounts: economics.discounts,
+          taxes: economics.taxes,
+          taxJurisdiction: financial?.taxJurisdiction ?? null,
+          tipAmount: economics.tipAmount,
+          stripeProcessingFee: economics.gatewayFeeRecorded
+            ? economics.gatewayFee
+            : null,
+          gatewayFeeRecorded: economics.gatewayFeeRecorded,
+          canRideGrossRevenue: economics.canRideGrossRevenue,
+          canRideNetRevenue: round2(
+            Math.max(0, economics.canRideNetRevenue - refundedTotal),
+          ),
+          refundAmount: financial ? asNum(financial.refundAmount) : refundedTotal,
+          refundReason: financial?.refundReason ?? null,
+          driverPayoutStatus: financial?.driverPayoutStatus ?? null,
+          source: economics.source,
+          model: economics.model,
+        }
+      : null;
+
+    const recognizedDriverNet =
+      captured && refundableRemaining > 0 && economics
+        ? economics.driverNetTotal
+        : 0;
+    const recognizedCanRideNet =
+      captured && economics
+        ? round2(Math.max(0, economics.canRideNetRevenue - refundedTotal))
+        : 0;
 
     return {
       ...payment,
@@ -3372,8 +3948,13 @@ export class AdminOpsService {
             financial,
           }
         : null,
+      captured,
+      netCollected,
       refundedTotal,
       refundableRemaining,
+      recognizedDriverNet,
+      recognizedCanRideNet,
+      resolvedFinancial,
       auditLogs,
     };
   }
@@ -3485,18 +4066,23 @@ export class AdminOpsService {
     return row;
   }
 
-  async earnings() {
+  async earnings(range = 'all') {
     const walletCurrency = (process.env.WALLET_CURRENCY ?? 'CAD').toUpperCase();
+    const { start, end } = rangeStart(range);
+    const createdFilter =
+      range === 'all' ? undefined : { gte: start, lte: end };
     const [rides, walletDrivers] = await Promise.all([
       this.prisma.ride.findMany({
         where: {
           status: RideStatus.COMPLETED,
           assignedDriverId: { not: null },
+          ...(createdFilter ? { createdAt: createdFilter } : {}),
         },
         select: {
           assignedDriverId: true,
           priceSnapshot: true,
           currency: true,
+          financial: true,
         },
       }),
       this.prisma.driverWalletEntry.findMany({
@@ -3508,41 +4094,63 @@ export class AdminOpsService {
 
     const byDriver = new Map<
       string,
-      { earning: number; commission: number; n: number }
+      {
+        grossFare: number;
+        commission: number;
+        tips: number;
+        netEarning: number;
+        n: number;
+      }
     >();
     for (const r of rides) {
       if (!r.assignedDriverId) continue;
       const cur = byDriver.get(r.assignedDriverId) ?? {
-        earning: 0,
+        grossFare: 0,
         commission: 0,
+        tips: 0,
+        netEarning: 0,
         n: 0,
       };
-      cur.earning = round2(
-        cur.earning + snapField(r.priceSnapshot, 'driverEarning'),
-      );
-      cur.commission = round2(
-        cur.commission + snapField(r.priceSnapshot, 'platformFee'),
-      );
+      const eco = resolveRideEconomics({
+        priceSnapshot: r.priceSnapshot,
+        financial: (r.financial as Record<string, unknown> | null) ?? null,
+      });
+      cur.grossFare = round2(cur.grossFare + eco.grossFare);
+      cur.commission = round2(cur.commission + eco.driverCommission);
+      cur.tips = round2(cur.tips + eco.tipAmount);
+      cur.netEarning = round2(cur.netEarning + eco.driverNetTotal);
       cur.n += 1;
       byDriver.set(r.assignedDriverId, cur);
     }
-    for (const wd of walletDrivers) {
-      if (!byDriver.has(wd.driverId)) {
-        byDriver.set(wd.driverId, { earning: 0, commission: 0, n: 0 });
+    if (range === 'all') {
+      for (const wd of walletDrivers) {
+        if (!byDriver.has(wd.driverId)) {
+          byDriver.set(wd.driverId, {
+            grossFare: 0,
+            commission: 0,
+            tips: 0,
+            netEarning: 0,
+            n: 0,
+          });
+        }
       }
     }
 
     const ids = [...byDriver.keys()];
-    const drivers = await this.prisma.driverProfile.findMany({
-      where: { id: { in: ids } },
-      select: { id: true, fullName: true, userId: true },
-    });
+    const drivers = ids.length
+      ? await this.prisma.driverProfile.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, fullName: true, userId: true },
+        })
+      : [];
 
-    const results = await Promise.all(
+    const items = await Promise.all(
       drivers.map(async (d) => {
-        const snapStats = byDriver.get(d.id) ?? {
-          earning: 0,
+        const stats = byDriver.get(d.id) ?? {
+          grossFare: 0,
           commission: 0,
+          tips: 0,
+          netEarning: 0,
           n: 0,
         };
         if (this.wallet) {
@@ -3554,35 +4162,78 @@ export class AdminOpsService {
           const lifetimeEarnedNum = round2(
             asNum(balances.lifetimeEarned.toFixed(2)),
           );
+          const walletVariance =
+            range === 'all'
+              ? round2(lifetimeEarnedNum - stats.netEarning)
+              : 0;
           return {
             ...d,
-            n: snapStats.n,
-            tripEarning: round2(snapStats.earning),
-            earning: lifetimeEarnedNum,
-            commission: round2(snapStats.commission),
+            n: stats.n,
+            grossFare: round2(stats.grossFare),
+            commission: round2(stats.commission),
+            tips: round2(stats.tips),
+            netEarning: round2(stats.netEarning),
+            earning: round2(stats.netEarning),
+            tripEarning: round2(stats.netEarning),
             walletBalance: balances.available.plus(balances.pending).toFixed(2),
             available: balances.available.toFixed(2),
             pending: balances.pending.toFixed(2),
             lifetimeEarned: balances.lifetimeEarned.toFixed(2),
             lifetimePaidOut: balances.lifetimePaidOut.toFixed(2),
+            walletVariance,
           };
         }
         return {
           ...d,
-          n: snapStats.n,
-          tripEarning: round2(snapStats.earning),
-          earning: round2(snapStats.earning),
-          commission: round2(snapStats.commission),
-          walletBalance: round2(snapStats.earning).toFixed(2),
-          available: round2(snapStats.earning).toFixed(2),
+          n: stats.n,
+          grossFare: round2(stats.grossFare),
+          commission: round2(stats.commission),
+          tips: round2(stats.tips),
+          netEarning: round2(stats.netEarning),
+          earning: round2(stats.netEarning),
+          tripEarning: round2(stats.netEarning),
+          walletBalance: round2(stats.netEarning).toFixed(2),
+          available: round2(stats.netEarning).toFixed(2),
           pending: '0.00',
-          lifetimeEarned: round2(snapStats.earning).toFixed(2),
+          lifetimeEarned: round2(stats.netEarning).toFixed(2),
           lifetimePaidOut: '0.00',
+          walletVariance: 0,
         };
       }),
     );
 
-    return results;
+    items.sort((a, b) => b.netEarning - a.netEarning || b.n - a.n);
+
+    const summary = items.reduce(
+      (acc, r) => ({
+        trips: acc.trips + r.n,
+        grossFare: round2(acc.grossFare + r.grossFare),
+        commission: round2(acc.commission + r.commission),
+        tips: round2(acc.tips + r.tips),
+        netEarning: round2(acc.netEarning + r.netEarning),
+        walletBalance: round2(acc.walletBalance + asNum(r.walletBalance)),
+        available: round2(acc.available + asNum(r.available)),
+        pending: round2(acc.pending + asNum(r.pending)),
+        lifetimePaidOut: round2(acc.lifetimePaidOut + asNum(r.lifetimePaidOut)),
+      }),
+      {
+        trips: 0,
+        grossFare: 0,
+        commission: 0,
+        tips: 0,
+        netEarning: 0,
+        walletBalance: 0,
+        available: 0,
+        pending: 0,
+        lifetimePaidOut: 0,
+      },
+    );
+
+    return {
+      range: { key: range, start, end },
+      summary,
+      items,
+    };
   }
 
   // ---------- Driver payout / bank details review ----------

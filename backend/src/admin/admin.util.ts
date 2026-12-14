@@ -89,6 +89,8 @@ export function rangeStart(
     case '12m':
       start.setUTCFullYear(start.getUTCFullYear() - 1);
       return { start, end };
+    case 'all':
+      return { start: new Date(0), end };
     case '30d':
     default:
       start.setUTCDate(start.getUTCDate() - 30);
