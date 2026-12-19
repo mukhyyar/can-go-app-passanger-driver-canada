@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { hasPermission } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { isNavActive, NAV } from '../lib/nav';
+import { activeItem, activeTab, visibleNav } from '../lib/nav';
 import { CommandPalette } from './palette';
 import { DriverNotices } from './notices';
 import { BrandLogo } from './brand-logo';
@@ -18,20 +18,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [palette, setPalette] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
-  const [hash, setHash] = useState('');
   const [navQuery, setNavQuery] = useState('');
 
   useEffect(() => {
     if (!ready) return;
     if (!token) router.replace('/login');
   }, [ready, token, router]);
-
-  useEffect(() => {
-    const syncHash = () => setHash(window.location.hash);
-    syncHash();
-    window.addEventListener('hashchange', syncHash);
-    return () => window.removeEventListener('hashchange', syncHash);
-  }, [path, searchParams]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -49,16 +41,29 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }
 
   const perms = me?.permissions ?? [];
-  // A match on the group name keeps the whole group.
+  const allowed = visibleNav((p) => hasPermission(perms, p));
+  const current = activeItem(allowed, path);
+  // Tabs show on the listed pages only, not on detail pages under them.
+  const currentTab = current && activeTab(current, path, searchParams);
+  const showTabs =
+    current && current.tabs.length > 1 && current.tabs.some((t) => t.href.split('?')[0] === path);
+
+  // Searching also finds tabs by name. A match on the group or item keeps the item.
   const needle = collapsed ? '' : navQuery.trim().toLowerCase();
-  const groups = NAV.map((g) => ({
-    ...g,
-    items: g.items.filter(
-      (i) =>
-        (!i.permission || hasPermission(perms, i.permission)) &&
-        `${g.label} ${i.label}`.toLowerCase().includes(needle),
-    ),
-  })).filter((g) => g.items.length);
+  const has = (text: string) => text.toLowerCase().includes(needle);
+  const groups = allowed
+    .map((g) => ({
+      id: g.id,
+      label: g.label,
+      links: g.items.flatMap((i) => {
+        const whole = { href: i.tabs[0].href, label: i.label, active: i.label === current?.label };
+        if (!needle || has(`${g.label} ${i.label}`)) return [whole];
+        return i.tabs
+          .filter((t) => has(t.label))
+          .map((t) => ({ href: t.href, label: `${i.label} › ${t.label}`, active: false }));
+      }),
+    }))
+    .filter((g) => g.links.length);
 
   function closeNav() {
     setNavOpen(false);
@@ -91,7 +96,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 if (e.key === 'Escape') setNavQuery('');
                 // Enter opens the first match.
                 if (e.key === 'Enter' && needle && groups.length) {
-                  router.push(groups[0].items[0].href);
+                  router.push(groups[0].links[0].href);
                   closeNav();
                 }
               }}
@@ -102,20 +107,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
           {groups.map((g) => (
             <div className="nav-group" key={g.id}>
               {!collapsed && <h3>{g.label}</h3>}
-              {g.items.map((i) => {
-                const active = isNavActive(i.href, path, searchParams, hash);
-                return (
-                  <Link
-                    key={g.id + i.href + i.label}
-                    href={i.href}
-                    className={`nav-item ${active ? 'active' : ''}`}
-                    onClick={closeNav}
-                    title={collapsed ? i.label : undefined}
-                  >
-                    {collapsed ? i.label.slice(0, 1) : i.label}
-                  </Link>
-                );
-              })}
+              {g.links.map((l) => (
+                <Link
+                  key={l.href + l.label}
+                  href={l.href}
+                  className={`nav-item ${l.active ? 'active' : ''}`}
+                  onClick={closeNav}
+                  title={collapsed ? l.label : undefined}
+                >
+                  {collapsed ? l.label.slice(0, 1) : l.label}
+                </Link>
+              ))}
             </div>
           ))}
           {!groups.length && (
@@ -149,7 +151,22 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <span className="sign-out-icon" aria-hidden>⎋</span>
           </button>
         </header>
-        <div className="content">{children}</div>
+        <div className="content">
+          {showTabs && (
+            <nav className="page-tabs" aria-label={`${current.label} pages`}>
+              {current.tabs.map((t) => (
+                <Link
+                  key={t.href}
+                  href={t.href}
+                  className={`btn ghost sm ${t.href === currentTab?.href ? 'active' : ''}`}
+                >
+                  {t.label}
+                </Link>
+              ))}
+            </nav>
+          )}
+          {children}
+        </div>
       </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
     </div>

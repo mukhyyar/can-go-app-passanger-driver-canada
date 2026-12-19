@@ -26,6 +26,7 @@ import {
 } from '../auth/decorators/current-user.decorator';
 import { AdminOpsService } from './admin.service';
 import { AdminRbacService } from './rbac.service';
+import { TemporaryAccessService } from '../auth/temporary-access.service';
 import { DriverWalletService } from '../wallet/driver-wallet.service';
 import { CancellationPolicyService } from '../marketplace/cancellation-policy.service';
 import { DriverCancellationService } from '../marketplace/driver-cancellation.service';
@@ -37,6 +38,7 @@ import {
   FareRuleDto,
   ImpersonateDto,
   LoginLinkDto,
+  TemporaryAccessDto,
   RefundDto,
   ResetPasswordDto,
   ReviewPayoutDetailsDto,
@@ -71,6 +73,8 @@ export class AdminOpsController {
     private readonly cancellationPolicyService?: CancellationPolicyService,
     @Optional()
     private readonly driverCancellationService?: DriverCancellationService,
+    @Optional()
+    private readonly temporaryAccess?: TemporaryAccessService,
   ) {}
 
   @Get('dashboard/kpis')
@@ -338,6 +342,33 @@ export class AdminOpsController {
     @Req() req: { ip?: string },
   ) {
     return this.ops.removeUserTag(user.id, id, tagId, req.ip);
+  }
+
+  @Get('users/:id/temporary-access')
+  @RequirePermission('users.impersonate')
+  listTemporaryAccess(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.temporaryAccess!.list(user.id, id);
+  }
+
+  @Post('users/:id/temporary-access')
+  @RequirePermission('users.impersonate')
+  createTemporaryAccess(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: TemporaryAccessDto,
+    @Req() req: { ip?: string },
+  ) {
+    return this.temporaryAccess!.create(user.id, id, dto, { ip: req.ip });
+  }
+
+  @Post('users/temporary-access/:grantId/revoke')
+  @RequirePermission('users.impersonate')
+  revokeTemporaryAccess(
+    @CurrentUser() user: AuthUser,
+    @Param('grantId') grantId: string,
+    @Req() req: { ip?: string },
+  ) {
+    return this.temporaryAccess!.revoke(user.id, grantId, { ip: req.ip });
   }
 
   @Get('users/:id/login-links')

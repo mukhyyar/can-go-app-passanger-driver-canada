@@ -11,6 +11,7 @@ import { ProvidersModule } from './providers/providers.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AuthModule } from './auth/auth.module';
 import { ImpersonationReadOnlyInterceptor } from './auth/guards/impersonation-readonly.interceptor';
+import { TemporaryAccessInterceptor } from './auth/guards/temporary-access.interceptor';
 import { StorageModule } from './storage/storage.module';
 import { DriversModule } from './drivers/drivers.module';
 import { MarketplaceModule } from './marketplace/marketplace.module';
@@ -91,6 +92,10 @@ import { EmailModule } from './email/email.module';
     {
       provide: APP_INTERCEPTOR,
       useClass: ImpersonationReadOnlyInterceptor,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: TemporaryAccessInterceptor,
     },
   ],
 })

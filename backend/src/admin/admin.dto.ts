@@ -165,6 +165,25 @@ export class LoginLinkDto {
   singleUse?: boolean;
 }
 
+export class TemporaryAccessDto {
+  @IsString()
+  @MinLength(8)
+  reason!: string;
+
+  @IsOptional()
+  @IsIn(['PASSENGER', 'DRIVER'])
+  appRole?: 'PASSENGER' | 'DRIVER';
+
+  @IsOptional()
+  @IsBoolean()
+  readOnly?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  expiresInMinutes?: number;
+}
+
 export class UserArchiveDto {
   @IsString()
   @MinLength(4)
@@ -527,6 +546,11 @@ export class AdminCreateUserDto {
   @IsOptional()
   @IsBoolean()
   phoneVerified?: boolean;
+
+  /** Pays with Stripe test keys. Super Admin only; cannot be changed later. */
+  @IsOptional()
+  @IsBoolean()
+  isTestAccount?: boolean;
 
   // Passenger fields
   @IsOptional()

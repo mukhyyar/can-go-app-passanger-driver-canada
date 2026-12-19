@@ -1,10 +1,12 @@
 import {
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
+import { StripeKeys, StripeModeService } from './stripe-mode.service';
 
 @Injectable()
 export class StripeConnectService {
@@ -12,24 +14,37 @@ export class StripeConnectService {
   private readonly stripe: Stripe | null = null;
   private readonly secretKey: string | undefined;
 
-  constructor(private readonly config: ConfigService) {
+  private testStripe: Stripe | null = null;
+
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() private readonly mode?: StripeModeService,
+  ) {
     this.secretKey = this.config.get<string>('stripe.secretKey');
     if (this.secretKey) {
-      this.stripe = new Stripe(this.secretKey, {
-        apiVersion: '2025-02-24.acacia' as any,
-        appInfo: {
-          name: 'CAN-RIDE Marketplace',
-          version: '1.0.0',
-        },
-      });
+      this.stripe = this.connect(this.secretKey);
     }
+  }
+
+  private connect(secretKey: string): Stripe {
+    return new Stripe(secretKey, {
+      apiVersion: '2025-02-24.acacia' as any,
+      appInfo: {
+        name: 'CAN-RIDE Marketplace',
+        version: '1.0.0',
+      },
+    });
   }
 
   isConfigured(): boolean {
     return !!this.stripe;
   }
 
-  private getClient(): Stripe {
+  private getClient(keys?: StripeKeys): Stripe {
+    if (keys?.test) {
+      this.testStripe ??= this.connect(keys.secretKey!);
+      return this.testStripe;
+    }
     if (!this.stripe) {
       throw new ServiceUnavailableException(
         'STRIPE_SECRET_KEY is not configured',
@@ -46,7 +61,7 @@ export class StripeConnectService {
     email: string,
     opts?: { isIndividual?: boolean },
   ): Promise<string> {
-    const stripe = this.getClient();
+    const stripe = this.getClient(await this.mode?.forDriver(driverId));
     const businessType =
       opts?.isIndividual === false ? 'company' : 'individual';
     const account = await stripe.accounts.create({
@@ -86,7 +101,7 @@ export class StripeConnectService {
     returnUrl?: string,
     refreshUrl?: string,
   ): Promise<string> {
-    const stripe = this.getClient();
+    const stripe = this.getClient(await this.mode?.forAccount(accountId));
     const appBase = (
       this.config.get<string>('admin.passengerWebBase') ||
       'https://www.can-rides.ca'
@@ -110,7 +125,7 @@ export class StripeConnectService {
    * Generates a single-use login link to the Stripe Express Dashboard.
    */
   async createDashboardLoginLink(accountId: string): Promise<string> {
-    const stripe = this.getClient();
+    const stripe = this.getClient(await this.mode?.forAccount(accountId));
     const link = await stripe.accounts.createLoginLink(accountId);
     return link.url;
   }
@@ -119,7 +134,7 @@ export class StripeConnectService {
    * Fetches latest account verification, payout, and charge status from Stripe.
    */
   async getAccountStatus(accountId: string) {
-    const stripe = this.getClient();
+    const stripe = this.getClient(await this.mode?.forAccount(accountId));
     const account = await stripe.accounts.retrieve(accountId);
     return {
       id: account.id,
@@ -150,7 +165,7 @@ export class StripeConnectService {
     sourceTransaction?: string;
     idempotencyKey?: string;
   }): Promise<{ transferId: string; amountCents: number }> {
-    const stripe = this.getClient();
+    const stripe = this.getClient(await this.mode?.forRide(params.rideId));
     const amountCents = Math.round(params.amount * 100);
     if (amountCents <= 0) {
       throw new Error(`Invalid transfer amount: ${params.amount}`);
@@ -196,7 +211,11 @@ export class StripeConnectService {
     rideId?: string;
     reason?: string;
   }): Promise<{ reversalId: string; amountCents: number }> {
-    const stripe = this.getClient();
+    const stripe = this.getClient(
+      params.rideId
+        ? await this.mode?.forRide(params.rideId)
+        : undefined,
+    );
     const opts: Stripe.TransferCreateReversalParams = {
       metadata: {
         ...(params.rideId ? { rideId: params.rideId } : {}),
@@ -227,7 +246,7 @@ export class StripeConnectService {
     amount?: number;
     reason?: 'duplicate' | 'fraudulent' | 'requested_by_customer';
   }): Promise<{ refundId: string; status: string }> {
-    const stripe = this.getClient();
+    const stripe = this.getClient(await this.mode?.forPayment(params.paymentIntentId));
     const opts: Stripe.RefundCreateParams = {
       payment_intent: params.paymentIntentId,
     };

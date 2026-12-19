@@ -10,6 +10,7 @@ import Redis from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
 import { OFFERED_SERVICE_TYPES } from '../marketplace/offered-services';
 import { asNum, ridePublicCode, snapField } from './admin.util';
+import { realOnly } from './real-only';
 import {
   METRIC_DEFINITIONS,
   acceptanceRate,
@@ -86,10 +87,13 @@ export class AdminAnalyticsService implements OnModuleDestroy {
   private redis: Redis | null = null;
   private mem = new Map<string, { exp: number; data: unknown }>();
 
+  private readonly prisma: PrismaService;
+
   constructor(
-    private readonly prisma: PrismaService,
+    prisma: PrismaService,
     private readonly config: ConfigService,
   ) {
+    this.prisma = realOnly(prisma);
     const url = this.config.get<string>('redisUrl') ?? 'redis://127.0.0.1:6379';
     try {
       this.redis = new Redis(url, {
@@ -231,7 +235,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
                COALESCE(SUM(COALESCE((r."priceSnapshot"->>'passengerTotal')::numeric, 0)) FILTER (WHERE r."status" = 'COMPLETED'), 0) AS spend
         FROM "Ride" r WHERE r."passengerId" = p.id
       ) s ON TRUE
-      WHERE (
+      WHERE u."isTestAccount" = false AND (
         (${segment} = 'new' AND u."createdAt" >= ${resolved.current.start})
         OR (${segment} = 'active' AND s.last_ride >= ${d14})
         OR (${segment} = 'returning' AND s.rides >= 2)
@@ -996,6 +1000,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         SELECT r."passengerId"
         FROM "Ride" r
         WHERE r."createdAt" >= ${start} AND r."createdAt" < ${end}
+          AND r."isTest" = false
           AND r."status" = 'COMPLETED'
         GROUP BY r."passengerId"
         HAVING MIN(r."createdAt") > ${start}
@@ -2019,7 +2024,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           SELECT COALESCE(SUM(COALESCE((r."priceSnapshot"->>'driverEarning')::numeric, 0)), 0) AS earn
           FROM "Ride" r
           WHERE r."createdAt" >= ${resolved.current.start} AND r."createdAt" < ${resolved.current.end}
-            AND r."status" = 'COMPLETED' AND r."assignedDriverId" IS NOT NULL
+            AND r."status" = 'COMPLETED' AND r."assignedDriverId" IS NOT NULL AND r."isTest" = false
           GROUP BY r."assignedDriverId"
         ) t
       ) x
@@ -2120,7 +2125,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       SELECT COUNT(*)::int AS n FROM (
         SELECT r."passengerId", MIN(r."createdAt") AS first_at
         FROM "Ride" r
-        WHERE r."status" = 'COMPLETED'
+        WHERE r."status" = 'COMPLETED' AND r."isTest" = false
         GROUP BY r."passengerId"
       ) t
       WHERE first_at >= ${start} AND first_at < ${end}
@@ -2153,6 +2158,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           SUM(p.amount) FILTER (WHERE p.status IN ('succeeded','SUCCEEDED','captured')) AS ltv
         FROM "Ride" r
         JOIN "Payment" p ON p."rideId" = r.id
+        WHERE r."isTest" = false
         GROUP BY r."passengerId"
       ) t
     `;
@@ -2181,7 +2187,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         COUNT(*) FILTER (WHERE n >= 8)::int AS f8
       FROM (
         SELECT COUNT(*) AS n FROM "Ride" r
-        WHERE r."createdAt" >= ${start} AND r."createdAt" < ${end} AND r."status" = 'COMPLETED'
+        WHERE r."createdAt" >= ${start} AND r."createdAt" < ${end} AND r."status" = 'COMPLETED' AND r."isTest" = false
         GROUP BY r."passengerId"
       ) t
     `;
@@ -2209,7 +2215,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         COUNT(*) FILTER (WHERE u.role = 'PASSENGER')::int AS pax,
         COUNT(*) FILTER (WHERE u.role = 'DRIVER')::int AS drv
       FROM "User" u
-      WHERE u."createdAt" >= ${resolved.current.start} AND u."createdAt" < ${resolved.current.end}
+      WHERE u."createdAt" >= ${resolved.current.start} AND u."createdAt" < ${resolved.current.end} AND u."isTestAccount" = false
       GROUP BY 1 ORDER BY 1
     `;
     const buckets = iterateBuckets(
@@ -2262,6 +2268,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
                COALESCE(SUM(COALESCE((r."priceSnapshot"->>'passengerTotal')::numeric, 0)) FILTER (WHERE r."status" = 'COMPLETED'), 0) AS spend
         FROM "Ride" r WHERE r."passengerId" = p.id
       ) s ON TRUE
+      WHERE u."isTestAccount" = false
     `;
     const r = rows[0];
     return [
@@ -2287,6 +2294,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         FROM "PassengerProfile" p
         LEFT JOIN "Ride" r ON r."passengerId" = p.id AND r."status" = 'COMPLETED'
         WHERE p."createdAt" >= ${resolved.current.start} AND p."createdAt" < ${resolved.current.end}
+          AND p."userId" NOT IN (SELECT id FROM "User" WHERE "isTestAccount")
         GROUP BY p.id
       ) t
     `;
@@ -2454,7 +2462,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           ROUND(100.0 * COUNT(*) FILTER (WHERE r."status" = 'DRIVER_CANCELLED') / NULLIF(COUNT(*),0), 1) AS rate
         FROM "Ride" r
         JOIN "DriverProfile" d ON d.id = r."assignedDriverId"
-        WHERE r."createdAt" >= ${resolved.current.start} AND r."createdAt" < ${resolved.current.end}
+        WHERE r."createdAt" >= ${resolved.current.start} AND r."createdAt" < ${resolved.current.end} AND r."isTest" = false
         GROUP BY d.id, d."fullName", d."userId"
         HAVING COUNT(*) >= 3 AND COUNT(*) FILTER (WHERE r."status" = 'DRIVER_CANCELLED') >= 2
         ORDER BY rate DESC
@@ -2477,7 +2485,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         ROUND(100.0 * COUNT(*) FILTER (WHERE r."status" = 'PASSENGER_CANCELLED') / NULLIF(COUNT(*),0), 1) AS rate
       FROM "Ride" r
       JOIN "PassengerProfile" p ON p.id = r."passengerId"
-      WHERE r."createdAt" >= ${resolved.current.start} AND r."createdAt" < ${resolved.current.end}
+      WHERE r."createdAt" >= ${resolved.current.start} AND r."createdAt" < ${resolved.current.end} AND r."isTest" = false
       GROUP BY p.id, p."fullName", p."userId"
       HAVING COUNT(*) >= 3 AND COUNT(*) FILTER (WHERE r."status" = 'PASSENGER_CANCELLED') >= 2
       ORDER BY rate DESC
@@ -2632,7 +2640,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       activity AS (
         SELECT ${idExpr} AS id, date_trunc(${trunc}, r."createdAt" AT TIME ZONE ${tzSafe}) AS w
         FROM "Ride" r
-        WHERE ${idExpr} IS NOT NULL AND r."status" = 'COMPLETED'
+        WHERE ${idExpr} IS NOT NULL AND r."status" = 'COMPLETED' AND r."isTest" = false
       )
       SELECT c.c AS cohort, COUNT(DISTINCT c.id)::int AS users,
         100 AS w0,
@@ -2684,7 +2692,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       WITH first AS (
         SELECT ${idCol} AS id, MIN(r."createdAt") AS first_at
         FROM "Ride" r
-        WHERE ${idCol} IS NOT NULL AND r."status" = 'COMPLETED'
+        WHERE ${idCol} IS NOT NULL AND r."status" = 'COMPLETED' AND r."isTest" = false
         GROUP BY 1
       )
       SELECT
@@ -2994,6 +3002,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       SELECT to_char(date_trunc(${trunc}, "createdAt" AT TIME ZONE ${tz}), ${fmt}) AS date, AVG(stars)::numeric AS avg
       FROM "Rating"
       WHERE "createdAt" >= ${resolved.current.start} AND "createdAt" < ${resolved.current.end}
+        AND "rideId" NOT IN (SELECT id FROM "Ride" WHERE "isTest")
       GROUP BY 1 ORDER BY 1
     `;
     const buckets = iterateBuckets(
@@ -3019,7 +3028,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       JOIN "User" u ON u.id = rt."toUserId"
       LEFT JOIN "DriverProfile" d ON d."userId" = u.id
       WHERE rt."createdAt" >= ${resolved.current.start} AND rt."createdAt" < ${resolved.current.end}
-        AND u.role = 'DRIVER'
+        AND u.role = 'DRIVER' AND u."isTestAccount" = false
       GROUP BY u.id, d."fullName", u.email, u."phoneE164"
       HAVING COUNT(*) >= 2
       ORDER BY avg ASC
@@ -3037,7 +3046,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       FROM "Rating" rt
       JOIN "User" u ON u.id = rt."toUserId"
       LEFT JOIN "DriverProfile" d ON d."userId" = u.id
-      WHERE u.role = 'DRIVER'
+      WHERE u.role = 'DRIVER' AND u."isTestAccount" = false
       GROUP BY u.id, d."fullName"
       HAVING COUNT(*) FILTER (WHERE rt."createdAt" >= ${resolved.current.start}) >= 2
       ORDER BY delta DESC NULLS LAST

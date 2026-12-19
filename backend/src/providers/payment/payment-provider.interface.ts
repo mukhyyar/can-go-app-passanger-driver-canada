@@ -20,6 +20,8 @@ export type VerifiedWebhookEvent = {
   type: string;
   paymentRef?: string;
   status?: string;
+  /** Signed with the Stripe test webhook secret. */
+  testSigned?: boolean;
   raw: unknown;
 };
 
@@ -32,7 +34,10 @@ export interface PaymentProvider {
   readonly name: string;
   createIntent(input: PaymentIntentInput): Promise<PaymentIntentResult>;
   /** Fetch current intent status from the provider (client reconcile / confirm). */
-  retrieveIntent(intentId: string): Promise<PaymentIntentResult>;
+  retrieveIntent(
+    intentId: string,
+    rideId?: string,
+  ): Promise<PaymentIntentResult>;
   parseWebhook(
     headers: Record<string, string | string[] | undefined>,
     rawBody: Buffer | string,

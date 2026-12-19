@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import {
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -12,6 +13,7 @@ import {
   RefundResult,
   VerifiedWebhookEvent,
 } from './payment-provider.interface';
+import { StripeKeys, StripeModeService } from '../stripe/stripe-mode.service';
 
 /**
  * Stripe PaymentIntents adapter (Phase 2).
@@ -25,23 +27,31 @@ export class StripePaymentProvider implements PaymentProvider {
   private readonly webhookSecret: string | undefined;
   private readonly nodeEnv: string;
 
-  constructor(config: ConfigService) {
+  private readonly testWebhookSecret: string | undefined;
+
+  constructor(
+    config: ConfigService,
+    @Optional() private readonly mode?: StripeModeService,
+  ) {
     this.secret = config.get<string>('stripe.secretKey');
     this.webhookSecret = config.get<string>('stripe.webhookSecret');
+    this.testWebhookSecret = config.get<string>('stripe.testWebhookSecret');
     this.nodeEnv =
       config.get<string>('nodeEnv') ?? process.env.NODE_ENV ?? 'local';
   }
 
-  private assertConfigured() {
-    if (!this.secret) {
+  private keyFor(keys: StripeKeys | undefined) {
+    const secret = keys ? keys.secretKey : this.secret;
+    if (!secret) {
       throw new ServiceUnavailableException(
         'STRIPE_SECRET_KEY is required when PAYMENT_PROVIDER=stripe',
       );
     }
+    return secret;
   }
 
   async createIntent(input: PaymentIntentInput): Promise<PaymentIntentResult> {
-    this.assertConfigured();
+    const secret = this.keyFor(await this.mode?.forRide(input.rideId));
     const amountCents = Math.round(input.amount * 100);
     if (amountCents < 50) {
       throw new ServiceUnavailableException('Amount below Stripe minimum');
@@ -64,7 +74,7 @@ export class StripePaymentProvider implements PaymentProvider {
     const res = await fetch('https://api.stripe.com/v1/payment_intents', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${this.secret}`,
+        Authorization: `Bearer ${secret}`,
         'Content-Type': 'application/x-www-form-urlencoded',
         'Idempotency-Key': input.idempotencyKey,
       },
@@ -92,13 +102,16 @@ export class StripePaymentProvider implements PaymentProvider {
     };
   }
 
-  async retrieveIntent(intentId: string): Promise<PaymentIntentResult> {
-    this.assertConfigured();
+  async retrieveIntent(
+    intentId: string,
+    rideId?: string,
+  ): Promise<PaymentIntentResult> {
+    const secret = this.keyFor(await this.mode?.forPayment(intentId, rideId));
     const res = await fetch(
       `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(intentId)}`,
       {
         method: 'GET',
-        headers: { Authorization: `Bearer ${this.secret}` },
+        headers: { Authorization: `Bearer ${secret}` },
       },
     );
     const data = (await res.json()) as Record<string, unknown>;
@@ -153,17 +166,12 @@ export class StripePaymentProvider implements PaymentProvider {
         'STRIPE_WEBHOOK_SECRET is required in production',
       );
     }
-    if (this.webhookSecret) {
-      const sigHeader = header(headers, 'stripe-signature');
-      if (
-        !sigHeader ||
-        !verifyStripeSignature(raw, sigHeader, this.webhookSecret)
-      ) {
-        throw new ServiceUnavailableException(
-          'Invalid Stripe webhook signature',
-        );
-      }
-    }
+    const testSigned = verifyWebhook(
+      headers,
+      raw,
+      this.webhookSecret,
+      this.testWebhookSecret,
+    );
     const event = JSON.parse(raw) as {
       id: string;
       type: string;
@@ -188,19 +196,20 @@ export class StripePaymentProvider implements PaymentProvider {
       type: event.type,
       paymentRef,
       status,
+      testSigned,
       raw: event,
     };
   }
 
   async refund(paymentId: string, amount?: number): Promise<RefundResult> {
-    this.assertConfigured();
+    const secret = this.keyFor(await this.mode?.forPayment(paymentId));
     const body = new URLSearchParams();
     body.set('payment_intent', paymentId);
     if (amount != null) body.set('amount', String(Math.round(amount * 100)));
     const res = await fetch('https://api.stripe.com/v1/refunds', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${this.secret}`,
+        Authorization: `Bearer ${secret}`,
         'Content-Type': 'application/x-www-form-urlencoded',
       },
       body,
@@ -211,6 +220,25 @@ export class StripePaymentProvider implements PaymentProvider {
     }
     return { refundId: String(data.id), status: String(data.status) };
   }
+}
+
+/**
+ * Accepts the live or the test signing secret. Returns true when the test one
+ * matched, so the caller can limit the event to test rides.
+ */
+export function verifyWebhook(
+  headers: Record<string, string | string[] | undefined>,
+  raw: string,
+  secret: string | undefined,
+  testSecret: string | undefined,
+): boolean {
+  if (!secret && !testSecret) return false;
+  const sig = header(headers, 'stripe-signature');
+  if (sig && secret && verifyStripeSignature(raw, sig, secret)) return false;
+  if (sig && testSecret && verifyStripeSignature(raw, sig, testSecret)) {
+    return true;
+  }
+  throw new ServiceUnavailableException('Invalid Stripe webhook signature');
 }
 
 export function header(

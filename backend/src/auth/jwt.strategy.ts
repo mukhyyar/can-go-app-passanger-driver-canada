@@ -76,6 +76,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
             by: payload.impBy,
             sessionId: payload.impSid,
             readOnly: payload.ro === true,
+            temporary: payload.tmp === true,
             expiresAt: impExpiresAt,
           }
         : undefined,

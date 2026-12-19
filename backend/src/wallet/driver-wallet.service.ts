@@ -1602,7 +1602,9 @@ export class DriverWalletService {
           userId: true,
           approvalStatus: true,
           isActivated: true,
-          user: { select: { email: true, phoneE164: true } },
+          user: {
+            select: { email: true, phoneE164: true, isTestAccount: true },
+          },
         },
       }),
       this.prisma.ride.groupBy({
@@ -1715,8 +1717,13 @@ export class DriverWalletService {
     let totalPaidOut = moneyZero();
     let driversWithBalance = 0;
     let totalOnHoldEntries = 0;
+    // Test drivers stay in the list, but their money is not real.
+    const testIds = new Set(
+      drivers.filter((dr) => dr.user?.isTestAccount).map((dr) => dr.id),
+    );
 
     const cleanItems = items.map(({ _sortBalance, _sortEarned, ...row }) => {
+      if (testIds.has(row.driverId)) return row;
       if (_sortBalance > 0) driversWithBalance += 1;
       totalBalance = totalBalance.plus(d(row.balance));
       totalAvailable = totalAvailable.plus(d(row.available));
@@ -1730,7 +1737,7 @@ export class DriverWalletService {
     return {
       currency,
       summary: {
-        totalDrivers: cleanItems.length,
+        totalDrivers: cleanItems.length - testIds.size,
         driversWithBalance,
         totalBalance: moneyToString(totalBalance, currency),
         totalAvailable: moneyToString(totalAvailable, currency),

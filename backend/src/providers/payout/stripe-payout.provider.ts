@@ -1,6 +1,7 @@
 import {
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -11,10 +12,8 @@ import {
   PayoutProvider,
   PayoutResult,
 } from './payout-provider.interface';
-import {
-  header,
-  verifyStripeSignature,
-} from '../payment/stripe-payment.provider';
+import { verifyWebhook } from '../payment/stripe-payment.provider';
+import { StripeModeService } from '../stripe/stripe-mode.service';
 
 /**
  * Stripe Connect Express payouts (Separate Charges & Transfers).
@@ -28,19 +27,28 @@ export class StripePayoutProvider implements PayoutProvider {
   private readonly webhookSecret: string | undefined;
   private readonly nodeEnv: string;
 
-  constructor(config: ConfigService) {
+  private readonly testWebhookSecret: string | undefined;
+
+  constructor(
+    config: ConfigService,
+    @Optional() private readonly mode?: StripeModeService,
+  ) {
+    this.testWebhookSecret = config.get<string>('stripe.testWebhookSecret');
     this.secret = config.get<string>('stripe.secretKey');
     this.webhookSecret = config.get<string>('stripe.webhookSecret');
     this.nodeEnv =
       config.get<string>('nodeEnv') ?? process.env.NODE_ENV ?? 'local';
   }
 
-  private assertConfigured() {
-    if (!this.secret) {
+  private async keyFor(driverId: string) {
+    const keys = await this.mode?.forDriver(driverId);
+    const secret = keys ? keys.secretKey : this.secret;
+    if (!secret) {
       throw new ServiceUnavailableException(
         'STRIPE_SECRET_KEY is required when PAYOUT_PROVIDER=stripe',
       );
     }
+    return secret;
   }
 
   async ensureBeneficiary(
@@ -61,11 +69,11 @@ export class StripePayoutProvider implements PayoutProvider {
   }
 
   async createPayout(items: PayoutBatchItem[]): Promise<PayoutResult> {
-    this.assertConfigured();
     let batchId = `po_batch_${randomUUID()}`;
     const transferIds: string[] = [];
 
     for (const item of items) {
+      const secret = await this.keyFor(item.driverId);
       const amountCents = Math.round(item.amount * 100);
       const body = new URLSearchParams();
       body.set('amount', String(amountCents));
@@ -77,7 +85,7 @@ export class StripePayoutProvider implements PayoutProvider {
       const res = await fetch('https://api.stripe.com/v1/transfers', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${this.secret}`,
+          Authorization: `Bearer ${secret}`,
           'Content-Type': 'application/x-www-form-urlencoded',
           'Idempotency-Key': idempotencyKey,
         },
@@ -113,17 +121,7 @@ export class StripePayoutProvider implements PayoutProvider {
         'STRIPE_WEBHOOK_SECRET is required in production',
       );
     }
-    if (this.webhookSecret) {
-      const sigHeader = header(headers, 'stripe-signature');
-      if (
-        !sigHeader ||
-        !verifyStripeSignature(raw, sigHeader, this.webhookSecret)
-      ) {
-        throw new ServiceUnavailableException(
-          'Invalid Stripe webhook signature',
-        );
-      }
-    }
+    verifyWebhook(headers, raw, this.webhookSecret, this.testWebhookSecret);
     const parsed = JSON.parse(raw) as {
       id?: string;
       type?: string;

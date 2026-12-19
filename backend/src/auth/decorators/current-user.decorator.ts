@@ -10,6 +10,7 @@ export type AuthUser = {
     enabled: boolean;
     by?: string;
     sessionId?: string;
+    temporary?: boolean;
     readOnly: boolean;
     expiresAt?: string;
   };

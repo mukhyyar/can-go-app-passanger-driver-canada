@@ -82,6 +82,10 @@ export default () => ({
     /** Public pk_test_ / pk_live_ — safe to expose to mobile/web clients. */
     publishableKey: process.env.STRIPE_PUBLISHABLE_KEY,
     webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+    /** Used only by test accounts created in the admin portal. */
+    testSecretKey: process.env.STRIPE_TEST_SECRET_KEY,
+    testPublishableKey: process.env.STRIPE_TEST_PUBLISHABLE_KEY,
+    testWebhookSecret: process.env.STRIPE_TEST_WEBHOOK_SECRET,
     /** Apple Pay merchant identifier (e.g. merchant.com.canride.passenger) */
     merchantId: process.env.STRIPE_MERCHANT_ID,
     connectReturnUrl: process.env.STRIPE_CONNECT_RETURN_URL,

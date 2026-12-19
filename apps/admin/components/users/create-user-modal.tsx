@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 import { Modal, Chip } from '../ui';
 import { useToast } from '../toast';
 
@@ -28,6 +29,9 @@ export function CreateUserModal({
 }) {
   const router = useRouter();
   const toast = useToast();
+  const { me } = useAuth();
+  const canCreateTest = me?.adminRole?.slug === 'super-admin';
+  const [isTestAccount, setIsTestAccount] = useState(false);
 
   const [role, setRole] = useState<'PASSENGER' | 'DRIVER'>(initialRole);
   const [fullName, setFullName] = useState('');
@@ -91,6 +95,7 @@ export function CreateUserModal({
         email: email.trim() || undefined,
         password: useCustomPassword ? customPassword.trim() : undefined,
         phoneVerified,
+        isTestAccount: canCreateTest && isTestAccount,
       };
 
       if (role === 'PASSENGER') {
@@ -380,6 +385,25 @@ export function CreateUserModal({
                 </label>
               </div>
             </div>
+
+            {canCreateTest && (
+              <div className="panel" style={{ padding: 12 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={isTestAccount}
+                    onChange={(e) => setIsTestAccount(e.target.checked)}
+                  />
+                  <span>
+                    <strong>Stripe test account</strong>
+                    <span className="muted" style={{ display: 'block', fontSize: 11 }}>
+                      Pays with Stripe test cards, matches only other test accounts and is left out of reports.
+                      This cannot be changed later.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            )}
 
             {/* Password Section */}
             <div className="panel" style={{ padding: 12 }}>

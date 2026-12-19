@@ -12,6 +12,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
 import { PermissionsGuard } from './guards/permissions.guard';
 import { ImpersonationReadOnlyInterceptor } from './guards/impersonation-readonly.interceptor';
+import { TemporaryAccessService } from './temporary-access.service';
 import { StorageModule } from '../storage/storage.module';
 
 @Module({
@@ -33,6 +34,7 @@ import { StorageModule } from '../storage/storage.module';
     PasswordService,
     TokensService,
     JwtStrategy,
+    TemporaryAccessService,
     JwtAuthGuard,
     RolesGuard,
     PermissionsGuard,
@@ -42,6 +44,7 @@ import { StorageModule } from '../storage/storage.module';
     AuthService,
     PasswordService,
     TokensService,
+    TemporaryAccessService,
     JwtAuthGuard,
     RolesGuard,
     PermissionsGuard,

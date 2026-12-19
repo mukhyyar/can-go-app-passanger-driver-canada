@@ -137,7 +137,8 @@ export function rideWhere(
 }
 
 export function rideFilterSql(q: AnalyticsQuery): Prisma.Sql {
-  const parts: Prisma.Sql[] = [];
+  // Test-account rides never count.
+  const parts: Prisma.Sql[] = [Prisma.sql`r."isTest" = false`];
   if (q.serviceType) parts.push(Prisma.sql`r."serviceType" = ${q.serviceType}`);
   if (
     q.rideStatus &&
@@ -175,7 +176,6 @@ export function rideFilterSql(q: AnalyticsQuery): Prisma.Sql {
         : Prisma.sql`r."passengerId" = ANY(${q._passengerIds}::text[])`,
     );
   }
-  if (!parts.length) return Prisma.sql`TRUE`;
   return Prisma.join(parts, ' AND ');
 }
 

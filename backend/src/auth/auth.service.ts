@@ -15,6 +15,7 @@ import { DriverApprovalStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PasswordService } from './password.service';
 import { TokensService } from './tokens.service';
+import { TemporaryAccessService } from './temporary-access.service';
 import type { AuthUser } from './decorators/current-user.decorator';
 import { OTP_PROVIDER } from '../providers/otp/otp-provider.interface';
 import type {
@@ -55,6 +56,7 @@ export class AuthService {
     private readonly storage: StorageService,
     @Inject(OTP_PROVIDER) private readonly otp: OtpProvider,
     @Optional() private readonly emailEvents?: EmailEventsService,
+    @Optional() private readonly temporaryAccess?: TemporaryAccessService,
   ) {}
 
   private async requireDb() {
@@ -404,6 +406,14 @@ export class AuthService {
     await this.requireDb();
     if (!dto.email && !dto.phoneE164) {
       throw new BadRequestException('email or phoneE164 required');
+    }
+
+    const temporary = await this.temporaryAccess?.login(dto, meta);
+    if (temporary) {
+      return {
+        user: this.publicUser(temporary.user, temporary.appRole),
+        ...temporary.tokens,
+      };
     }
 
     const user = await this.prisma.user.findFirst({

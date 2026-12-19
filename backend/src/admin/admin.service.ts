@@ -1,4 +1,5 @@
 import { DEFAULT_COMMISSION_PCT } from '../marketplace/commission.util';
+import { realOnly } from './real-only';
 import { OFFERED_SERVICE_TYPES } from '../marketplace/offered-services';
 import {
   BadRequestException,
@@ -186,6 +187,12 @@ function parseDateBound(raw: string, bound: 'start' | 'end'): Date {
 
 @Injectable()
 export class AdminOpsService {
+  /** Totals and reports: leaves out test accounts and their rides. */
+  private get reporting() {
+    return (this.reportingClient ??= realOnly(this.prisma));
+  }
+  private reportingClient?: PrismaService;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
@@ -289,17 +296,17 @@ export class AdminOpsService {
       paymentsOk,
       refundSum,
     ] = await Promise.all([
-      this.prisma.user.count(),
-      this.prisma.user.count({ where: { createdAt: { gte: today } } }),
-      this.prisma.user.count({ where: { createdAt: { gte: d7 } } }),
-      this.prisma.user.count({ where: { createdAt: { gte: d30 } } }),
-      this.prisma.user.count({ where: { role: UserRole.PASSENGER } }),
-      this.prisma.user.count({ where: { role: UserRole.DRIVER } }),
+      this.reporting.user.count(),
+      this.reporting.user.count({ where: { createdAt: { gte: today } } }),
+      this.reporting.user.count({ where: { createdAt: { gte: d7 } } }),
+      this.reporting.user.count({ where: { createdAt: { gte: d30 } } }),
+      this.reporting.user.count({ where: { role: UserRole.PASSENGER } }),
+      this.reporting.user.count({ where: { role: UserRole.DRIVER } }),
       this.prisma.driverLocationCurrent.count({
         where: { recordedAt: { gte: onlineSince } },
       }),
-      this.prisma.user.count({ where: { isSuspended: true } }),
-      this.prisma.driverProfile.count({
+      this.reporting.user.count({ where: { isSuspended: true } }),
+      this.reporting.driverProfile.count({
         where: {
           approvalStatus: {
             in: [
@@ -310,12 +317,12 @@ export class AdminOpsService {
           },
         },
       }),
-      this.prisma.ride.count({ where: { createdAt: { gte: today } } }),
-      this.prisma.ride.count({ where: { status: { in: OPEN_REQ } } }),
-      this.prisma.offer.count({
+      this.reporting.ride.count({ where: { createdAt: { gte: today } } }),
+      this.reporting.ride.count({ where: { status: { in: OPEN_REQ } } }),
+      this.reporting.offer.count({
         where: { createdAt: { gte: start, lte: end } },
       }),
-      this.prisma.ride.findMany({
+      this.reporting.ride.findMany({
         where: { createdAt: { gte: start, lte: end } },
         select: {
           id: true,
@@ -325,32 +332,32 @@ export class AdminOpsService {
           _count: { select: { offers: true } },
         },
       }),
-      this.prisma.ride.count({
+      this.reporting.ride.count({
         where: {
           status: RideStatus.COMPLETED,
           updatedAt: { gte: start, lte: end },
         },
       }),
-      this.prisma.ride.count({
+      this.reporting.ride.count({
         where: {
           status: { in: CANCELLED },
           updatedAt: { gte: start, lte: end },
         },
       }),
-      this.prisma.ride.count({
+      this.reporting.ride.count({
         where: { status: RideStatus.ADMIN_CANCELLED },
       }),
-      this.prisma.ride.count({ where: { status: { in: ACTIVE_TRIP } } }),
-      this.prisma.ride.count({
+      this.reporting.ride.count({ where: { status: { in: ACTIVE_TRIP } } }),
+      this.reporting.ride.count({
         where: {
           selectedOfferId: { not: null },
           createdAt: { gte: start, lte: end },
         },
       }),
-      this.prisma.payment.count({
+      this.reporting.payment.count({
         where: { status: { in: ['failed', 'FAILED'] } },
       }),
-      this.prisma.payment.findMany({
+      this.reporting.payment.findMany({
         where: {
           status: { in: ['succeeded', 'SUCCEEDED', 'captured'] },
           createdAt: { gte: start, lte: end },
@@ -362,7 +369,7 @@ export class AdminOpsService {
           ride: { select: { id: true, status: true, priceSnapshot: true } },
         },
       }),
-      this.prisma.refund.aggregate({
+      this.reporting.refund.aggregate({
         _sum: { amount: true },
         where: { status: 'succeeded', createdAt: { gte: start, lte: end } },
       }),
@@ -426,10 +433,10 @@ export class AdminOpsService {
         slaDueAt: { lt: new Date() },
       },
     });
-    const vipPending = await this.prisma.passengerProfile.count({
+    const vipPending = await this.reporting.passengerProfile.count({
       where: { isVip: false, vipRequestedAt: { not: null } },
     });
-    const ratingsReview = await this.prisma.rating.count({
+    const ratingsReview = await this.reporting.rating.count({
       where: { moderationStatus: 'PENDING_REVIEW' },
     });
 
@@ -493,7 +500,7 @@ export class AdminOpsService {
     to?: string,
   ) {
     const { start, end } = rangeStart(range, from, to);
-    const rides = await this.prisma.ride.findMany({
+    const rides = await this.reporting.ride.findMany({
       where: { createdAt: { gte: start, lte: end } },
       select: {
         id: true,
@@ -509,7 +516,7 @@ export class AdminOpsService {
         events: { select: { toStatus: true, createdAt: true, payload: true } },
       },
     });
-    const users = await this.prisma.user.findMany({
+    const users = await this.reporting.user.findMany({
       where: { createdAt: { gte: start, lte: end } },
       select: { createdAt: true, role: true },
     });
@@ -941,8 +948,8 @@ export class AdminOpsService {
       openCasesUsers,
       dualRole,
     ] = await Promise.all([
-      this.prisma.user.count(),
-      this.prisma.user.count({
+      this.reporting.user.count(),
+      this.reporting.user.count({
         where: {
           OR: [
             { role: UserRole.PASSENGER },
@@ -950,29 +957,29 @@ export class AdminOpsService {
           ],
         },
       }),
-      this.prisma.user.count({
+      this.reporting.user.count({
         where: {
           OR: [{ role: UserRole.DRIVER }, { driverProfile: { isNot: null } }],
         },
       }),
-      this.prisma.user.count({
+      this.reporting.user.count({
         where: { role: { in: [UserRole.ADMIN, UserRole.SUPER_ADMIN] } },
       }),
-      this.prisma.user.count({ where: { isSuspended: false } }),
-      this.prisma.user.count({ where: { isSuspended: true } }),
-      this.prisma.user.count({ where: { phoneVerifiedAt: null } }),
-      this.prisma.driverProfile.count({
+      this.reporting.user.count({ where: { isSuspended: false } }),
+      this.reporting.user.count({ where: { isSuspended: true } }),
+      this.reporting.user.count({ where: { phoneVerifiedAt: null } }),
+      this.reporting.driverProfile.count({
         where: { approvalStatus: DriverApprovalStatus.PENDING_KYC },
       }),
-      this.prisma.driverProfile.count({
+      this.reporting.driverProfile.count({
         where: { approvalStatus: DriverApprovalStatus.IN_REVIEW },
       }),
-      this.prisma.driverProfile.count({
+      this.reporting.driverProfile.count({
         where: { approvalStatus: DriverApprovalStatus.ACTION_REQUIRED },
       }),
       this.prisma.watchlistEntry.count(),
-      this.prisma.user.count({ where: { createdAt: { gte: startToday } } }),
-      this.prisma.user.count({ where: { createdAt: { gte: startWeek } } }),
+      this.reporting.user.count({ where: { createdAt: { gte: startToday } } }),
+      this.reporting.user.count({ where: { createdAt: { gte: startWeek } } }),
       this.prisma.supportCase.count({
         where: {
           status: {
@@ -987,7 +994,7 @@ export class AdminOpsService {
           },
         },
       }),
-      this.prisma.user.count({
+      this.reporting.user.count({
         where: {
           passengerProfile: { isNot: null },
           driverProfile: { isNot: null },
@@ -1573,10 +1580,12 @@ export class AdminOpsService {
       throw new BadRequestException('Role must be PASSENGER or DRIVER');
     }
 
-    const fullName = (dto.fullName ?? '').trim();
-    if (!fullName) {
+    const enteredName = (dto.fullName ?? '').trim();
+    if (!enteredName) {
       throw new BadRequestException('Full name is required');
     }
+    // The prefix marks the account on every screen that shows a name.
+    const fullName = dto.isTestAccount ? `TEST ${enteredName}` : enteredName;
 
     const phoneE164 = (dto.phoneE164 ?? '').trim();
     if (!phoneE164 || !/^\+[1-9]\d{7,14}$/.test(phoneE164)) {
@@ -1651,6 +1660,18 @@ export class AdminOpsService {
 
     const passwordHash = await this.passwords.hash(rawPassword);
     const phoneVerifiedAt = dto.phoneVerified !== false ? new Date() : null;
+    const isTestAccount = dto.isTestAccount === true;
+    if (isTestAccount) {
+      const actor = await this.prisma.user.findUnique({
+        where: { id: adminId },
+        select: { adminRole: { select: { slug: true } } },
+      });
+      if (actor?.adminRole?.slug !== 'super-admin') {
+        throw new ForbiddenException(
+          'Only a Super Admin can create test accounts',
+        );
+      }
+    }
 
     let user;
     if (dto.role === UserRole.PASSENGER) {
@@ -1661,6 +1682,7 @@ export class AdminOpsService {
           passwordHash,
           role: UserRole.PASSENGER,
           phoneVerifiedAt,
+          isTestAccount,
           passengerProfile: {
             create: {
               fullName,
@@ -1688,6 +1710,7 @@ export class AdminOpsService {
           passwordHash,
           role: UserRole.DRIVER,
           phoneVerifiedAt,
+          isTestAccount,
           driverProfile: {
             create: {
               fullName,
@@ -1716,6 +1739,11 @@ export class AdminOpsService {
                           approvalStatus === DriverApprovalStatus.APPROVED
                             ? 'APPROVED'
                             : 'PENDING',
+                        // A test driver can bid without an inspection review.
+                        ...(isTestAccount &&
+                        approvalStatus === DriverApprovalStatus.APPROVED
+                          ? { inspectionStatus: 'APPROVED' }
+                          : {}),
                       },
                     },
                   }
@@ -1742,6 +1770,7 @@ export class AdminOpsService {
         email,
         phoneVerified: Boolean(phoneVerifiedAt),
         approvalStatus: dto.approvalStatus,
+        isTestAccount,
       },
     });
 
@@ -3199,7 +3228,7 @@ export class AdminOpsService {
     const createdFilter =
       range === 'all' ? undefined : { gte: start, lte: end };
     const [payments, completedRidesInRange] = await Promise.all([
-      this.prisma.payment.findMany({
+      this.reporting.payment.findMany({
         where: createdFilter ? { createdAt: createdFilter } : undefined,
         include: {
           ride: {
@@ -3213,7 +3242,7 @@ export class AdminOpsService {
           refunds: true,
         },
       }),
-      this.prisma.ride.findMany({
+      this.reporting.ride.findMany({
         where: {
           status: RideStatus.COMPLETED,
           ...(createdFilter ? { createdAt: createdFilter } : {}),
@@ -3320,7 +3349,7 @@ export class AdminOpsService {
     const createdFilter =
       range === 'all' ? undefined : { gte: start, lte: end };
     const [rides, rules] = await Promise.all([
-      this.prisma.ride.findMany({
+      this.reporting.ride.findMany({
         where: {
           status: RideStatus.COMPLETED,
           ...(createdFilter ? { createdAt: createdFilter } : {}),
@@ -3353,7 +3382,7 @@ export class AdminOpsService {
       ),
     ];
     const drivers = driverIds.length
-      ? await this.prisma.driverProfile.findMany({
+      ? await this.reporting.driverProfile.findMany({
           where: { id: { in: driverIds } },
           select: { id: true, fullName: true },
         })
@@ -3435,7 +3464,7 @@ export class AdminOpsService {
     const walletCurrency = (process.env.WALLET_CURRENCY ?? 'CAD').toUpperCase();
 
     const [payments, completedRides, walletEntries] = await Promise.all([
-      this.prisma.payment.findMany({
+      this.reporting.payment.findMany({
         where: createdFilter ? { createdAt: createdFilter } : undefined,
         include: {
           refunds: true,
@@ -3450,7 +3479,7 @@ export class AdminOpsService {
           },
         },
       }),
-      this.prisma.ride.findMany({
+      this.reporting.ride.findMany({
         where: {
           status: RideStatus.COMPLETED,
           ...(createdFilter ? { createdAt: createdFilter } : {}),
@@ -3491,7 +3520,7 @@ export class AdminOpsService {
       ),
     ];
     const drivers = driverIds.length
-      ? await this.prisma.driverProfile.findMany({
+      ? await this.reporting.driverProfile.findMany({
           where: { id: { in: driverIds } },
           select: { id: true, fullName: true },
         })
@@ -4088,7 +4117,7 @@ export class AdminOpsService {
     const createdFilter =
       range === 'all' ? undefined : { gte: start, lte: end };
     const [rides, walletDrivers] = await Promise.all([
-      this.prisma.ride.findMany({
+      this.reporting.ride.findMany({
         where: {
           status: RideStatus.COMPLETED,
           assignedDriverId: { not: null },
@@ -4154,7 +4183,7 @@ export class AdminOpsService {
 
     const ids = [...byDriver.keys()];
     const drivers = ids.length
-      ? await this.prisma.driverProfile.findMany({
+      ? await this.reporting.driverProfile.findMany({
           where: { id: { in: ids } },
           select: { id: true, fullName: true, userId: true },
         })
@@ -4870,7 +4899,7 @@ export class AdminOpsService {
 
   async growthStats() {
     const promos = await this.prisma.promoCode.findMany();
-    const rides = await this.prisma.ride.findMany({
+    const rides = await this.reporting.ride.findMany({
       where: { promoCode: { not: null } },
       select: {
         promoCode: true,
@@ -4887,7 +4916,7 @@ export class AdminOpsService {
       usage[code].discount += snapField(r.priceSnapshot, 'promoDiscount');
     }
     const referrals = await this.prisma.referralRedemption.findMany();
-    const pax = await this.prisma.passengerProfile.findMany({
+    const pax = await this.reporting.passengerProfile.findMany({
       select: {
         id: true,
         isVip: true,
@@ -5952,7 +5981,7 @@ export class AdminOpsService {
     let mappedRows: Record<string, string>[] = [];
 
     if (dataset.kind === 'rides') {
-      const rows = await this.prisma.ride.findMany({
+      const rows = await this.reporting.ride.findMany({
         where: createdAtFilter ? { createdAt: createdAtFilter } : undefined,
         take: 500,
         orderBy: { createdAt: 'desc' },
@@ -5985,7 +6014,7 @@ export class AdminOpsService {
         createdAt: r.createdAt.toISOString(),
       }));
     } else if (dataset.kind === 'finance') {
-      const pays = await this.prisma.payment.findMany({
+      const pays = await this.reporting.payment.findMany({
         where: createdAtFilter ? { createdAt: createdAtFilter } : undefined,
         take: 500,
         orderBy: { createdAt: 'desc' },
@@ -6016,7 +6045,7 @@ export class AdminOpsService {
         createdAt: p.createdAt.toISOString(),
       }));
     } else if (dataset.kind === 'drivers') {
-      const drivers = await this.prisma.driverProfile.findMany({
+      const drivers = await this.reporting.driverProfile.findMany({
         where: createdAtFilter ? { createdAt: createdAtFilter } : undefined,
         take: 500,
         orderBy: { createdAt: 'desc' },
@@ -6056,7 +6085,7 @@ export class AdminOpsService {
         createdAt: d.createdAt.toISOString(),
       }));
     } else {
-      const rows = await this.prisma.user.findMany({
+      const rows = await this.reporting.user.findMany({
         where: createdAtFilter ? { createdAt: createdAtFilter } : undefined,
         take: 500,
         orderBy: { createdAt: 'desc' },

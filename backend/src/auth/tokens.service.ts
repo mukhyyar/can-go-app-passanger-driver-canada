@@ -13,6 +13,8 @@ export type AccessPayload = {
   impBy?: string;
   impSid?: string;
   ro?: boolean;
+  /** Signed in with temporary credentials. */
+  tmp?: boolean;
 };
 
 @Injectable()
@@ -94,6 +96,7 @@ export class TokensService {
     impersonationSessionId: string;
     readOnly: boolean;
     expiresAt: Date;
+    temporary?: boolean;
     userAgent?: string;
     ip?: string;
   }) {
@@ -121,6 +124,7 @@ export class TokensService {
         impBy: params.adminId,
         impSid: params.impersonationSessionId,
         ro: params.readOnly,
+        ...(params.temporary ? { tmp: true } : {}),
       } satisfies AccessPayload,
       {
         secret: this.config.get<string>('jwt.accessSecret'),

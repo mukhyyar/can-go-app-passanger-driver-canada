@@ -11,8 +11,11 @@ import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
 import { TrackingService } from './tracking.service';
 import type { LiveLocation } from './location-store.service';
+import { PrismaService } from '../prisma/prisma.service';
 
-type AuthedSocket = Socket & { data: { userId?: string } };
+type AuthedSocket = Socket & {
+  data: { userId?: string; temporary?: boolean };
+};
 
 @WebSocketGateway({
   namespace: '/tracking',
@@ -28,6 +31,7 @@ export class TrackingGateway implements OnGatewayConnection {
     private readonly jwt: JwtService,
     @Inject(forwardRef(() => TrackingService))
     private readonly tracking: TrackingService,
+    private readonly prisma: PrismaService,
   ) {}
 
   async handleConnection(client: AuthedSocket) {
@@ -42,7 +46,13 @@ export class TrackingGateway implements OnGatewayConnection {
       const payload = await this.jwt.verifyAsync<{
         sub: string;
         role?: string;
+        tmp?: boolean;
+        impSid?: string;
       }>(token);
+      if (payload.tmp) {
+        client.data.temporary = true;
+        this.endWithGrant(client, payload.impSid);
+      }
       client.data.userId = payload.sub;
       // Drivers / passengers join personal rooms for marketplace fan-out.
       if (payload.role === 'DRIVER') {
@@ -54,6 +64,27 @@ export class TrackingGateway implements OnGatewayConnection {
       this.logger.warn('WS auth failed — disconnect');
       client.disconnect(true);
     }
+  }
+
+  /**
+   * A socket outlives its token, so re-check temporary ones and drop them once
+   * the access is revoked or expires.
+   */
+  private endWithGrant(client: AuthedSocket, impersonationId?: string) {
+    const check = async () => {
+      const active = await this.prisma.impersonationSession.findFirst({
+        where: {
+          id: impersonationId ?? '',
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+      });
+      if (!active) client.disconnect(true);
+    };
+    const run = () => void check().catch(() => client.disconnect(true));
+    const timer = setInterval(run, 15_000);
+    client.on('disconnect', () => clearInterval(timer));
+    run();
   }
 
   @SubscribeMessage('driver.subscribe')
@@ -96,7 +127,8 @@ export class TrackingGateway implements OnGatewayConnection {
       recordedAt?: string;
     },
   ) {
-    if (!client.data.userId) return { ok: false };
+    // A support phone must never overwrite the user's real position.
+    if (!client.data.userId || client.data.temporary) return { ok: false };
     const loc = await this.tracking.ingest(client.data.userId, body);
     return { ok: true, loc };
   }

@@ -191,6 +191,8 @@ model User {
   passwordHash         String?
   role                 UserRole
   isSuspended          Boolean               @default(false)
+  /// Pays with Stripe test keys. Set only when the account is created.
+  isTestAccount        Boolean               @default(false)
   archivedAt           DateTime?
   anonymizedAt         DateTime?
   adminTotpSecret      String?
@@ -225,6 +227,7 @@ model User {
   tagAssignments       UserTagAssignment[]
   loginLinksIssued     UserLoginLink[]       @relation("LoginLinkAdmin")
   loginLinksTarget     UserLoginLink[]       @relation("LoginLinkTarget")
+  temporaryAccess      TemporaryAccess[]     @relation("TemporaryAccessTarget")
   driverWarningsIssued DriverWarning[]       @relation("AdminWarningsIssued")
   driverCancellationsReviewed DriverCancellationRecord[] @relation("AdminCancellationReviews")
 }
@@ -472,6 +475,8 @@ model Ride {
   id              String     @id @default(cuid())
   passengerId     String
   passenger       PassengerProfile @relation(fields: [passengerId], references: [id])
+  /// Booked by a test account: Stripe test keys, test drivers only, not in reports.
+  isTest          Boolean    @default(false)
   status          RideStatus @default(WAITING_FOR_OFFERS)
   serviceType     String
   fromLabel       String
@@ -936,6 +941,26 @@ model NotificationDelivery {
 
   @@index([userId, createdAt])
   @@index([userId, readAt])
+}
+
+/// Throwaway sign-in for one user's account. The user's own password is untouched.
+model TemporaryAccess {
+  id                     String    @id @default(cuid())
+  targetUserId           String
+  targetUser             User      @relation("TemporaryAccessTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  adminId                String
+  appRole                UserRole
+  loginEmail             String    @unique
+  passwordHash           String
+  reason                 String
+  impersonationSessionId String    @unique
+  readOnly               Boolean   @default(true)
+  expiresAt              DateTime
+  lastUsedAt             DateTime?
+  revokedAt              DateTime?
+  createdAt              DateTime  @default(now())
+
+  @@index([targetUserId, createdAt])
 }
 
 model AuditLog {

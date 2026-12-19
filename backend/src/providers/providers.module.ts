@@ -13,6 +13,7 @@ import { OTP_PROVIDER } from './otp/otp-provider.interface';
 import { MockOtpProvider } from './otp/mock-otp.provider';
 import { PrismaOtpProvider } from './otp/prisma-otp.provider';
 import { LaunchGateService } from './launch-gate.service';
+import { StripeModeService } from './stripe/stripe-mode.service';
 import { StripeConnectService } from './stripe/stripe-connect.service';
 import { ProvidersController } from './providers.controller';
 
@@ -25,6 +26,7 @@ import { ProvidersController } from './providers.controller';
     DevPayoutProvider,
     StripePayoutProvider,
     StripeConnectService,
+    StripeModeService,
     MockSmsProvider,
     TwilioSmsProvider,
     MockOtpProvider,
@@ -98,6 +100,7 @@ import { ProvidersController } from './providers.controller';
     OTP_PROVIDER,
     LaunchGateService,
     StripeConnectService,
+    StripeModeService,
   ],
 })
 export class ProvidersModule implements OnModuleInit {

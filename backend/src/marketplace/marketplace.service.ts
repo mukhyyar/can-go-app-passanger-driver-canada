@@ -125,9 +125,19 @@ export class MarketplaceService {
   }
 
   /** Public Stripe client configuration for PaymentSheet — never the secret key. */
-  private stripeClientConfig() {
+  private async stripeClientConfig(rideId: string) {
+    const ride = await this.prisma.ride.findUnique({
+      where: { id: rideId },
+      select: { isTest: true },
+    });
     const publishableKey =
-      this.config.get<string>('stripe.publishableKey')?.trim() || null;
+      this.config
+        .get<string>(
+          ride?.isTest
+            ? 'stripe.testPublishableKey'
+            : 'stripe.publishableKey',
+        )
+        ?.trim() || null;
     const merchantId =
       this.config.get<string>('stripe.merchantId')?.trim() || null;
     return {
@@ -233,9 +243,14 @@ export class MarketplaceService {
         pickupWaitMin: dto.pickupWaitMin,
       });
 
+    const booker = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { isTestAccount: true },
+    });
     const ride = await this.prisma.ride.create({
       data: {
         passengerId: passenger.id,
+        isTest: booker?.isTestAccount === true,
         status: RideStatus.WAITING_FOR_OFFERS,
         serviceType: dto.serviceType,
         fromLabel: dto.fromLabel,
@@ -530,10 +545,11 @@ export class MarketplaceService {
     pickupAt: Date;
   }) {
     try {
-      const userIds = await this.findEligibleDriverUserIds(
+      const matched = await this.findEligibleDriverUserIds(
         ride.fromLat,
         ride.fromLng,
       );
+      const userIds = await this.sameModeUserIds(ride.id, matched);
       if (!userIds.length) return;
 
       const toLabel = ride.toLabel ?? '';
@@ -562,6 +578,23 @@ export class MarketplaceService {
         }`,
       );
     }
+  }
+
+  /** Test rides go to test drivers only, real rides to real drivers only. */
+  private async sameModeUserIds(
+    rideId: string,
+    userIds: string[],
+  ): Promise<string[]> {
+    if (!userIds.length) return userIds;
+    const ride = await this.prisma.ride.findUnique({
+      where: { id: rideId },
+      select: { isTest: true },
+    });
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: userIds }, isTestAccount: ride?.isTest === true },
+      select: { id: true },
+    });
+    return users.map((u) => u.id);
   }
 
   /** Activated + approved drivers whose zones contain pickup (or have no geom zones). */
@@ -2008,16 +2041,23 @@ export class MarketplaceService {
     });
     const dismissed = new Set(dismissals.map((d) => d.rideId));
 
+    const account = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { isTestAccount: true },
+    });
+    const isTest = account?.isTestAccount === true;
     const rides = await this.prisma.ride.findMany({
       where:
         matchedIds.length > 0
           ? {
               id: { in: matchedIds.filter((id) => !dismissed.has(id)) },
               status: { in: openStatuses },
+              isTest,
               requestExpiresAt: { gt: new Date() },
             }
           : {
               status: { in: openStatuses },
+              isTest,
               requestExpiresAt: { gt: new Date() },
               id: { notIn: [...dismissed] },
             },
@@ -2164,6 +2204,7 @@ export class MarketplaceService {
     if (dismissed) {
       throw new NotFoundException('Request not available');
     }
+    await this.assertSameMode(userId, rideId);
     const ride = await this.getRideForActor(userId, rideId);
     const vehicles = await this.prisma.vehicle.findMany({
       where: { driverId: driver.id, isActive: true },
@@ -2309,6 +2350,7 @@ export class MarketplaceService {
 
     const ride = await this.prisma.ride.findUnique({ where: { id: rideId } });
     if (!ride) throw new NotFoundException('Ride not found');
+    await this.assertSameMode(userId, rideId);
 
     const dismissed = await this.prisma.requestDismissal.findUnique({
       where: {
@@ -2781,7 +2823,7 @@ export class MarketplaceService {
         tiers: publicPolicy?.tiers ?? [],
       },
       paymentMethods: this.presentation.paymentMethodsAvailable(),
-      ...this.stripeClientConfig(),
+      ...(await this.stripeClientConfig(ride.id)),
     };
   }
 
@@ -2866,7 +2908,7 @@ export class MarketplaceService {
       },
 
       paymentMethods: this.presentation.paymentMethodsAvailable(dto.platform),
-      ...this.stripeClientConfig(),
+      ...(await this.stripeClientConfig(ride.id)),
       terms: {
         termsOfServiceUrl: '/legal/terms',
         privacyPolicyUrl: '/legal/privacy',
@@ -3295,7 +3337,7 @@ export class MarketplaceService {
       paymentQuote,
       clientSecret: intent.clientSecret,
       ride: await this.getRideForActor(userId, ride.id),
-      ...this.stripeClientConfig(),
+      ...(await this.stripeClientConfig(ride.id)),
     };
   }
 
@@ -3338,7 +3380,7 @@ export class MarketplaceService {
 
     let payment = candidates[0];
     let intent = payment.providerRef
-      ? await this.payments.retrieveIntent(payment.providerRef)
+      ? await this.payments.retrieveIntent(payment.providerRef, ride.id)
       : null;
 
     if (!dto.paymentIntentId && intent?.status !== 'succeeded') {
@@ -3346,6 +3388,7 @@ export class MarketplaceService {
         if (!candidate.providerRef) continue;
         const probed = await this.payments.retrieveIntent(
           candidate.providerRef,
+          ride.id,
         );
         if (probed.status === 'succeeded') {
           payment = candidate;
@@ -3627,7 +3670,7 @@ export class MarketplaceService {
 
     return {
       success: true,
-      ...this.stripeClientConfig(),
+      ...(await this.stripeClientConfig(ride.id)),
       payment: {
         id: payment.id,
         provider: payment.provider,
@@ -3829,6 +3872,9 @@ export class MarketplaceService {
       throw new BadRequestException(`Unknown payment provider ${provider}`);
     }
     const event = await this.payments.parseWebhook(headers, rawBody);
+    if (event.testSigned && !(await this.isTestWebhookTarget(event))) {
+      return { ok: true, ignored: true };
+    }
 
     const existing = await this.prisma.webhookEvent.findUnique({
       where: {
@@ -4939,6 +4985,46 @@ export class MarketplaceService {
       throw new ForbiddenException('Phone verification required');
     }
     return user.passengerProfile;
+  }
+
+  private async isTestWebhookTarget(event: {
+    paymentRef?: string;
+    raw: unknown;
+  }) {
+    const object = (event.raw as { data?: { object?: { id?: string } } })?.data
+      ?.object;
+    if (object?.id?.startsWith('acct_')) {
+      const driver = await this.prisma.driverProfile.findFirst({
+        where: {
+          stripeAccountId: object.id,
+          user: { isTestAccount: true },
+        },
+        select: { id: true },
+      });
+      return Boolean(driver);
+    }
+    if (!event.paymentRef) return false;
+    const payment = await this.prisma.payment.findFirst({
+      where: { providerRef: event.paymentRef, ride: { isTest: true } },
+      select: { id: true },
+    });
+    return Boolean(payment);
+  }
+
+  private async assertSameMode(userId: string, rideId: string) {
+    const [user, ride] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { isTestAccount: true },
+      }),
+      this.prisma.ride.findUnique({
+        where: { id: rideId },
+        select: { isTest: true },
+      }),
+    ]);
+    if ((user?.isTestAccount === true) !== (ride?.isTest === true)) {
+      throw new NotFoundException('Request not available');
+    }
   }
 
   private async requireActivatedDriver(

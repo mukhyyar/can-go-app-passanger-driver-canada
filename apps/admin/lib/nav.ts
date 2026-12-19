@@ -1,7 +1,13 @@
-export type NavItem = {
+export type NavLink = {
   href: string;
   label: string;
   permission?: string;
+};
+
+/** One menu entry. Related pages sit behind it as tabs. */
+export type NavItem = {
+  label: string;
+  tabs: NavLink[];
 };
 
 export type NavGroup = {
@@ -10,230 +16,233 @@ export type NavGroup = {
   items: NavItem[];
 };
 
-/** Match sidebar active state including query + hash (pathname alone is not enough). */
-export function isNavActive(
-  href: string,
-  pathname: string,
-  searchParams: URLSearchParams,
-  hash = '',
-): boolean {
-  const url = new URL(href, 'http://local');
-  const hrefPath = url.pathname;
-  const hrefHash = url.hash;
-  const hrefKeys = [...url.searchParams.keys()];
-
-  if (hrefPath === '/') {
-    if (pathname !== '/') return false;
-  } else if (pathname !== hrefPath && !pathname.startsWith(`${hrefPath}/`)) {
-    return false;
-  } else if (pathname !== hrefPath) {
-    // Avoid highlighting a parent nav link (e.g. `/finance` or `/drivers`)
-    // when a dedicated sibling nav item owns a more specific subpath (`/finance/commission`).
-    const moreSpecificSibling = NAV.some((g) =>
-      g.items.some((item) => {
-        if (item.href === href) return false;
-        const otherPath = new URL(item.href, 'http://local').pathname;
-        return (
-          otherPath.length > hrefPath.length &&
-          otherPath.startsWith(`${hrefPath}/`) &&
-          (pathname === otherPath || pathname.startsWith(`${otherPath}/`))
-        );
-      }),
-    );
-    if (moreSpecificSibling) return false;
-  }
-
-  if (hrefKeys.length > 0) {
-    for (const [key, value] of url.searchParams.entries()) {
-      if (searchParams.get(key) !== value) return false;
-    }
-    return true;
-  }
-
-  if (hrefHash) {
-    return pathname === hrefPath && normalizeHash(hash) === normalizeHash(hrefHash);
-  }
-
-  // Bare path: inactive when a same-path sibling owns the current query/hash.
-  if (pathname === hrefPath) {
-    const currentHash = normalizeHash(hash);
-    if (currentHash) {
-      const hashSibling = NAV.some((g) =>
-        g.items.some((item) => {
-          if (item.href === href) return false;
-          const other = new URL(item.href, 'http://local');
-          return (
-            other.pathname === hrefPath &&
-            other.hash &&
-            normalizeHash(other.hash) === currentHash
-          );
-        }),
-      );
-      if (hashSibling) return false;
-    }
-
-    const querySibling = NAV.some((g) =>
-      g.items.some((item) => {
-        if (item.href === href) return false;
-        const other = new URL(item.href, 'http://local');
-        if (other.pathname !== hrefPath) return false;
-        return [...other.searchParams.keys()].some((key) => searchParams.has(key));
-      }),
-    );
-    if (querySibling) return false;
-  }
-
-  return true;
-}
-
-function normalizeHash(hash: string): string {
-  if (!hash || hash === '#') return '';
-  return hash.startsWith('#') ? hash : `#${hash}`;
-}
+const page = (label: string, href: string, permission: string): NavItem => ({
+  label,
+  tabs: [{ label, href, permission }],
+});
 
 export const NAV: NavGroup[] = [
   {
     id: 'overview',
     label: 'Overview',
-    items: [
-      { href: '/', label: 'Dashboard', permission: 'dashboard.view' },
-    ],
+    items: [page('Dashboard', '/', 'dashboard.view')],
   },
   {
     id: 'people',
     label: 'People',
     items: [
-      { href: '/users', label: 'All Users', permission: 'users.view' },
-      { href: '/passengers', label: 'Passengers', permission: 'users.view' },
-      { href: '/drivers', label: 'Drivers', permission: 'drivers.view' },
-      { href: '/drivers/cancellations', label: 'Driver Cancellations', permission: 'drivers.view' },
-      { href: '/zones', label: 'Zones', permission: 'drivers.view' },
-      { href: '/kyc', label: 'KYC', permission: 'kyc.view' },
-      { href: '/vehicles', label: 'Vehicles', permission: 'vehicles.view' },
-      { href: '/suspended', label: 'Suspended Accounts', permission: 'users.view' },
+      {
+        label: 'Users',
+        tabs: [
+          { href: '/users', label: 'All Users', permission: 'users.view' },
+          { href: '/passengers', label: 'Passengers', permission: 'users.view' },
+          { href: '/suspended', label: 'Suspended', permission: 'users.view' },
+        ],
+      },
+      {
+        label: 'Drivers',
+        tabs: [
+          { href: '/drivers', label: 'Drivers', permission: 'drivers.view' },
+          { href: '/vehicles', label: 'Vehicles', permission: 'vehicles.view' },
+          { href: '/drivers/cancellations', label: 'Cancellations', permission: 'drivers.view' },
+          { href: '/zones', label: 'Zones', permission: 'drivers.view' },
+        ],
+      },
+      page('KYC', '/kyc', 'kyc.view'),
     ],
   },
   {
     id: 'marketplace',
     label: 'Marketplace',
     items: [
-      { href: '/rides?bucket=requests', label: 'Ride Requests', permission: 'rides.view' },
-      { href: '/rides?bucket=active', label: 'Active Trips', permission: 'rides.view' },
-      { href: '/rides?bucket=completed', label: 'Completed Rides', permission: 'rides.view' },
-      { href: '/rides?bucket=cancelled', label: 'Cancelled Rides', permission: 'rides.view' },
-      { href: '/offers', label: 'Bids / Offers', permission: 'offers.view' },
-      { href: '/map', label: 'Live Map', permission: 'map.view' },
+      {
+        label: 'Rides',
+        tabs: [
+          { href: '/rides?bucket=requests', label: 'Requests', permission: 'rides.view' },
+          { href: '/rides?bucket=active', label: 'Active', permission: 'rides.view' },
+          { href: '/rides?bucket=completed', label: 'Completed', permission: 'rides.view' },
+          { href: '/rides?bucket=cancelled', label: 'Cancelled', permission: 'rides.view' },
+          { href: '/offers', label: 'Bids / Offers', permission: 'offers.view' },
+        ],
+      },
+      page('Live Map', '/map', 'map.view'),
     ],
   },
   {
     id: 'finance',
     label: 'Finance',
     items: [
-      { href: '/finance', label: 'Overview', permission: 'finance.view' },
-      { href: '/payments', label: 'Payments', permission: 'payments.view' },
-      { href: '/refunds', label: 'Refunds', permission: 'payments.view' },
-      { href: '/earnings', label: 'Driver Earnings', permission: 'finance.view' },
-      { href: '/wallet', label: 'Driver Wallet', permission: 'finance.view' },
-      { href: '/payouts', label: 'Payout Reviews', permission: 'finance.payout_review' },
-      { href: '/finance/commission', label: 'Commission', permission: 'finance.view' },
-      { href: '/finance/reconciliation', label: 'Reconciliation', permission: 'finance.view' },
+      {
+        label: 'Finance Overview',
+        tabs: [
+          { href: '/finance', label: 'Overview', permission: 'finance.view' },
+          { href: '/finance/commission', label: 'Commission', permission: 'finance.view' },
+          { href: '/finance/reconciliation', label: 'Reconciliation', permission: 'finance.view' },
+        ],
+      },
+      {
+        label: 'Payments',
+        tabs: [
+          { href: '/payments', label: 'Payments', permission: 'payments.view' },
+          { href: '/refunds', label: 'Refunds', permission: 'payments.view' },
+        ],
+      },
+      {
+        label: 'Driver Money',
+        tabs: [
+          { href: '/earnings', label: 'Earnings', permission: 'finance.view' },
+          { href: '/wallet', label: 'Wallet', permission: 'finance.view' },
+          { href: '/payouts', label: 'Payout Reviews', permission: 'finance.payout_review' },
+        ],
+      },
     ],
   },
   {
     id: 'pricing',
     label: 'Pricing',
     items: [
-      { href: '/pricing', label: 'Fare Rules', permission: 'pricing.view' },
-      { href: '/pricing#cancellation', label: 'Cancellation Policy', permission: 'pricing.view' },
-      { href: '/pricing#services', label: 'Service Types', permission: 'pricing.view' },
-      { href: '/pricing#taxes', label: 'Taxes', permission: 'pricing.view' },
-      { href: '/promos', label: 'Promotions', permission: 'promos.view' },
+      page('Fare Rules', '/pricing', 'pricing.view'),
+      page('Promotions', '/promos', 'promos.view'),
     ],
   },
   {
     id: 'trust',
-    label: 'Trust & Safety',
+    label: 'Trust & Support',
     items: [
-      { href: '/ratings', label: 'Ratings', permission: 'ratings.view' },
-      { href: '/chat', label: 'Ride Chats', permission: 'chat.view' },
-      { href: '/risk', label: 'Risk Center', permission: 'risk.view' },
-      { href: '/disputes', label: 'Disputes', permission: 'cases.view' },
-      { href: '/watchlist', label: 'Watchlist', permission: 'risk.view' },
-    ],
-  },
-  {
-    id: 'support',
-    label: 'Support',
-    items: [
-      { href: '/cases?queue=open', label: 'Cases', permission: 'cases.view' },
-      { href: '/cases?queue=unassigned', label: 'Unassigned', permission: 'cases.view' },
-      { href: '/cases?queue=assigned', label: 'Assigned to Me', permission: 'cases.view' },
-      { href: '/cases?queue=escalated', label: 'Escalations', permission: 'cases.view' },
+      {
+        label: 'Cases',
+        tabs: [
+          { href: '/cases', label: 'Cases', permission: 'cases.view' },
+          { href: '/disputes', label: 'Disputes', permission: 'cases.view' },
+        ],
+      },
+      {
+        label: 'Risk',
+        tabs: [
+          { href: '/risk', label: 'Risk Center', permission: 'risk.view' },
+          { href: '/watchlist', label: 'Watchlist', permission: 'risk.view' },
+        ],
+      },
+      page('Ratings', '/ratings', 'ratings.view'),
+      page('Ride Chats', '/chat', 'chat.view'),
     ],
   },
   {
     id: 'growth',
     label: 'Growth',
     items: [
-      { href: '/promos', label: 'Promotions', permission: 'promos.view' },
-      { href: '/referrals', label: 'Referrals', permission: 'dashboard.view' },
-      { href: '/vip', label: 'VIP', permission: 'users.vip' },
-      { href: '/campaigns', label: 'Campaigns', permission: 'notifications.send' },
-      { href: '/retention', label: 'Retention', permission: 'dashboard.view' },
+      page('Referrals', '/referrals', 'dashboard.view'),
+      page('VIP', '/vip', 'users.vip'),
+      page('Retention', '/retention', 'dashboard.view'),
     ],
   },
   {
     id: 'content',
-    label: 'Content',
+    label: 'Content & Comms',
     items: [
-      { href: '/cms', label: 'CMS Pages', permission: 'cms.view' },
-      { href: '/cms?kind=faq', label: 'FAQs', permission: 'cms.view' },
-      { href: '/cms?kind=legal', label: 'Legal Pages', permission: 'cms.view' },
-      { href: '/cms?kind=app', label: 'App Content', permission: 'cms.view' },
-    ],
-  },
-  {
-    id: 'comms',
-    label: 'Communication',
-    items: [
-      { href: '/notifications', label: 'Notifications', permission: 'notifications.view' },
-      { href: '/notifications?channel=push', label: 'Push', permission: 'notifications.view' },
-      { href: '/notifications?channel=email', label: 'Email', permission: 'notifications.view' },
-      { href: '/notifications?channel=sms', label: 'SMS', permission: 'notifications.view' },
-      { href: '/templates', label: 'Templates', permission: 'notifications.view' },
-    ],
-  },
-  {
-    id: 'reports',
-    label: 'Reports',
-    items: [
-      { href: '/reports?kind=rides', label: 'Ride Reports', permission: 'reports.export' },
-      { href: '/reports?kind=finance', label: 'Financial Reports', permission: 'reports.export' },
-      { href: '/reports?kind=drivers', label: 'Driver Reports', permission: 'reports.export' },
-      { href: '/reports?kind=users', label: 'User Reports', permission: 'reports.export' },
-      { href: '/reports', label: 'Custom Export', permission: 'reports.export' },
+      page('Content', '/cms', 'cms.view'),
+      {
+        label: 'Notifications',
+        tabs: [
+          { href: '/notifications', label: 'Send', permission: 'notifications.view' },
+          { href: '/campaigns', label: 'Campaigns', permission: 'notifications.send' },
+          { href: '/templates', label: 'Templates', permission: 'notifications.view' },
+        ],
+      },
+      {
+        label: 'Reports',
+        tabs: [
+          { href: '/reports?kind=rides', label: 'Rides', permission: 'reports.export' },
+          { href: '/reports?kind=finance', label: 'Financial', permission: 'reports.export' },
+          { href: '/reports?kind=drivers', label: 'Drivers', permission: 'reports.export' },
+          { href: '/reports?kind=users', label: 'Users', permission: 'reports.export' },
+          { href: '/reports', label: 'Custom Export', permission: 'reports.export' },
+        ],
+      },
     ],
   },
   {
     id: 'admin',
     label: 'Administration',
     items: [
-      { href: '/admins', label: 'Admin Users', permission: 'roles.manage' },
-      { href: '/roles', label: 'Roles & Permissions', permission: 'roles.manage' },
-      { href: '/audit', label: 'Audit Logs', permission: 'audit.view' },
-      { href: '/security', label: 'Login / Security Logs', permission: 'audit.view' },
+      {
+        label: 'Team & Roles',
+        tabs: [
+          { href: '/admins', label: 'Admin Users', permission: 'roles.manage' },
+          { href: '/roles', label: 'Roles & Permissions', permission: 'roles.manage' },
+        ],
+      },
+      {
+        label: 'Activity Logs',
+        tabs: [
+          { href: '/audit', label: 'Audit Logs', permission: 'audit.view' },
+          { href: '/security', label: 'Login / Security', permission: 'audit.view' },
+        ],
+      },
     ],
   },
   {
     id: 'platform',
     label: 'Platform',
     items: [
-      { href: '/health', label: 'System Health', permission: 'settings.view' },
-      { href: '/webhooks', label: 'Webhooks', permission: 'settings.view' },
-      { href: '/health#integrations', label: 'Integrations', permission: 'settings.view' },
-      { href: '/errors', label: 'API / Errors', permission: 'settings.view' },
-      { href: '/flags', label: 'Feature Flags', permission: 'settings.view' },
-      { href: '/settings', label: 'Settings', permission: 'settings.view' },
+      {
+        label: 'System Health',
+        tabs: [
+          { href: '/health', label: 'Health', permission: 'settings.view' },
+          { href: '/webhooks', label: 'Webhooks', permission: 'settings.view' },
+          { href: '/errors', label: 'API Errors', permission: 'settings.view' },
+        ],
+      },
+      {
+        label: 'Settings',
+        tabs: [
+          { href: '/settings', label: 'Settings', permission: 'settings.view' },
+          { href: '/flags', label: 'Feature Flags', permission: 'settings.view' },
+        ],
+      },
     ],
   },
 ];
+
+/** Groups, items and tabs this admin may open. An item with no allowed tab is dropped. */
+export function visibleNav(can: (permission: string) => boolean): NavGroup[] {
+  return NAV.map((g) => ({
+    ...g,
+    items: g.items
+      .map((i) => ({ ...i, tabs: i.tabs.filter((t) => !t.permission || can(t.permission)) }))
+      .filter((i) => i.tabs.length),
+  })).filter((g) => g.items.length);
+}
+
+const pathOf = (href: string) => href.split('?')[0];
+
+/** The menu item that owns this path, detail pages included (longest path wins). */
+export function activeItem(groups: NavGroup[], pathname: string): NavItem | undefined {
+  let best: NavItem | undefined;
+  let length = 0;
+  for (const item of groups.flatMap((g) => g.items)) {
+    for (const tab of item.tabs) {
+      const p = pathOf(tab.href);
+      const owns = p === '/' ? pathname === '/' : pathname === p || pathname.startsWith(`${p}/`);
+      if (owns && p.length > length) {
+        best = item;
+        length = p.length;
+      }
+    }
+  }
+  return best;
+}
+
+/** Among tabs on this path, one whose query matches beats the bare one. */
+export function activeTab(
+  item: NavItem,
+  pathname: string,
+  searchParams: URLSearchParams,
+): NavLink | undefined {
+  const onPath = item.tabs.filter((t) => pathOf(t.href) === pathname);
+  const byQuery = onPath.find((t) => {
+    const query = [...new URLSearchParams(t.href.split('?')[1] ?? '')];
+    return query.length > 0 && query.every(([k, v]) => searchParams.get(k) === v);
+  });
+  return byQuery ?? onPath.find((t) => !t.href.includes('?'));
+}
