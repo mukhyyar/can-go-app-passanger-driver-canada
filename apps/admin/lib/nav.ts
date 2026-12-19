@@ -187,7 +187,6 @@ export const NAV: NavGroup[] = [
     label: 'Content',
     items: [
       { href: '/cms', label: 'CMS Pages', permission: 'cms.view' },
-      { href: '/catalog', label: 'Catalog', permission: 'catalog.view' },
       { href: '/cms?kind=faq', label: 'FAQs', permission: 'cms.view' },
       { href: '/cms?kind=legal', label: 'Legal Pages', permission: 'cms.view' },
       { href: '/cms?kind=app', label: 'App Content', permission: 'cms.view' },

@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import Redis from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
+import { OFFERED_SERVICE_TYPES } from '../marketplace/offered-services';
 import { asNum, ridePublicCode, snapField } from './admin.util';
 import {
   METRIC_DEFINITIONS,
@@ -263,6 +264,9 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           take: 80,
         }),
         this.prisma.catalogItem.findMany({
+          where: {
+            serviceType: { notIn: ['CAR_RENTAL', 'EXPERIENCES'] },
+          },
           distinct: ['city'],
           select: { city: true },
           take: 40,
@@ -275,7 +279,9 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       ]);
     return {
       timezoneDefault: 'America/Toronto',
-      serviceTypes: serviceTypes.map((s) => s.serviceType),
+      serviceTypes: serviceTypes
+        .map((s) => s.serviceType)
+        .filter((s) => OFFERED_SERVICE_TYPES.includes(s)),
       vehicleClasses: vehicles.map((v) => v.vehicleClass),
       paymentMethods: providers.map((p) => p.provider),
       promos: promos.map((p) => p.code),

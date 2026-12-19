@@ -19,6 +19,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [hash, setHash] = useState('');
+  const [navQuery, setNavQuery] = useState('');
 
   useEffect(() => {
     if (!ready) return;
@@ -48,6 +49,21 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }
 
   const perms = me?.permissions ?? [];
+  // A match on the group name keeps the whole group.
+  const needle = collapsed ? '' : navQuery.trim().toLowerCase();
+  const groups = NAV.map((g) => ({
+    ...g,
+    items: g.items.filter(
+      (i) =>
+        (!i.permission || hasPermission(perms, i.permission)) &&
+        `${g.label} ${i.label}`.toLowerCase().includes(needle),
+    ),
+  })).filter((g) => g.items.length);
+
+  function closeNav() {
+    setNavOpen(false);
+    setNavQuery('');
+  }
 
   return (
     <div className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
@@ -62,32 +78,49 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </div>
           )}
         </div>
+        {!collapsed && (
+          <div className="sidebar-search">
+            <input
+              type="search"
+              className="field"
+              placeholder="Search menu…"
+              aria-label="Search menu"
+              value={navQuery}
+              onChange={(e) => setNavQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setNavQuery('');
+                // Enter opens the first match.
+                if (e.key === 'Enter' && needle && groups.length) {
+                  router.push(groups[0].items[0].href);
+                  closeNav();
+                }
+              }}
+            />
+          </div>
+        )}
         <nav className="sidebar-nav" aria-label="Main navigation">
-          {NAV.map((g) => {
-            const items = g.items.filter(
-              (i) => !i.permission || hasPermission(perms, i.permission),
-            );
-            if (!items.length) return null;
-            return (
-              <div className="nav-group" key={g.id}>
-                {!collapsed && <h3>{g.label}</h3>}
-                {items.map((i) => {
-                  const active = isNavActive(i.href, path, searchParams, hash);
-                  return (
-                    <Link
-                      key={g.id + i.href + i.label}
-                      href={i.href}
-                      className={`nav-item ${active ? 'active' : ''}`}
-                      onClick={() => setNavOpen(false)}
-                      title={collapsed ? i.label : undefined}
-                    >
-                      {collapsed ? i.label.slice(0, 1) : i.label}
-                    </Link>
-                  );
-                })}
-              </div>
-            );
-          })}
+          {groups.map((g) => (
+            <div className="nav-group" key={g.id}>
+              {!collapsed && <h3>{g.label}</h3>}
+              {g.items.map((i) => {
+                const active = isNavActive(i.href, path, searchParams, hash);
+                return (
+                  <Link
+                    key={g.id + i.href + i.label}
+                    href={i.href}
+                    className={`nav-item ${active ? 'active' : ''}`}
+                    onClick={closeNav}
+                    title={collapsed ? i.label : undefined}
+                  >
+                    {collapsed ? i.label.slice(0, 1) : i.label}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
+          {!groups.length && (
+            <p className="muted" style={{ padding: '8px 18px', fontSize: 13 }}>No matching pages</p>
+          )}
         </nav>
       </aside>
       <div className="main">

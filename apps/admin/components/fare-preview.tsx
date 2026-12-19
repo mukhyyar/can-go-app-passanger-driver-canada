@@ -8,7 +8,7 @@ export function FarePreview({ rule, onClose }: { rule: FarePayload; onClose: () 
   const [trip, setTrip] = useState({ km: '10', minutes: '20', hours: '2' });
   const error = validateFare(rule);
   const byDistance = rule.serviceType === 'RIDE' || rule.serviceType === 'DELIVERY';
-  const byHour = rule.serviceType === 'PER_HOUR' || rule.serviceType === 'CAR_RENTAL';
+  const byHour = rule.serviceType === 'PER_HOUR';
   const result = previewFare(rule, {
     km: Number(trip.km) || 0,
     minutes: Number(trip.minutes) || 0,

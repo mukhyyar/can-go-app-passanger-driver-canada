@@ -119,6 +119,23 @@ export default function PricingPage() {
 
   const save = (row: FareRow) => submit(`/admin/fare-rules/${row.id}`, row);
 
+  async function remove(row: FareRow) {
+    const name = `${serviceLabel(String(row.serviceType))} ${row.currency} rule (class ${row.vehicleClass})`;
+    const effect =
+      row.currency === 'CAD' ? ' New quotes for this class will use the "*" rule.' : '';
+    if (!window.confirm(`Permanently delete the ${name}?${effect}`)) return;
+    setSaving(true);
+    setErr(null);
+    try {
+      await api(`/admin/fare-rules/${row.id}`, { method: 'DELETE' });
+      load();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function create() {
     if (await submit('/admin/fare-rules', newRule)) setNewRule(EMPTY_NEW);
   }
@@ -226,10 +243,11 @@ export default function PricingPage() {
             key: 'serviceType',
             label: 'Service',
             type: 'enum',
-            render: (r) => serviceLabel(String(r.serviceType)),
+            render: (r) =>
+              serviceLabel(String(r.serviceType)) +
+              (r.currency === 'CAD' ? '' : ` (${r.currency}, unused)`),
           },
           { key: 'vehicleClass', label: 'Class', type: 'enum' },
-          { key: 'currency', label: 'CCY', type: 'enum' },
           ...RATE_LABELS.map(([field, label]) => ({
             key: field,
             label,
@@ -308,9 +326,14 @@ export default function PricingPage() {
                 <button className="btn ghost sm" onClick={() => setPreview(payloadFromRow(r))}>
                   Preview
                 </button>
-                {canEdit && (
+                {canEdit && r.currency === 'CAD' && (
                   <button className="btn sm" disabled={saving} onClick={() => save(r)}>
                     Save
+                  </button>
+                )}
+                {canEdit && !(r.currency === 'CAD' && r.vehicleClass === '*') && (
+                  <button className="btn ghost sm" disabled={saving} onClick={() => remove(r)}>
+                    Delete
                   </button>
                 )}
               </div>

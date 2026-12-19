@@ -338,7 +338,11 @@ export class PricingService implements OnModuleInit {
       },
     ];
 
+    // Class rules are seeded on a fresh database only, so that one an admin
+    // deleted does not come back on restart. The general (*) rules are required.
+    const fresh = (await this.prisma.fareRule.count()) === 0;
     for (const d of defaults) {
+      if (d.vehicleClass !== '*' && !fresh) continue;
       await this.prisma.fareRule.upsert({
         where: {
           serviceType_vehicleClass_currency: {

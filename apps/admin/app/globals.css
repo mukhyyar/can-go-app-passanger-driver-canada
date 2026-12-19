@@ -90,6 +90,8 @@ code, .mono {
 .brand img { width: 34px; height: 34px; object-fit: contain; flex-shrink: 0; }
 .brand h1 { margin: 0; font-size: 17px; font-weight: 900; letter-spacing: 0.4px; color: var(--brand); line-height: 1.1; }
 .brand span { color: var(--muted); font-size: 11px; font-weight: 600; display: block; margin-top: 1px; }
+.sidebar-search { padding: 10px 12px 2px; flex-shrink: 0; }
+.sidebar-search .field { margin: 0; padding: 7px 11px; font-size: 13px; }
 .sidebar-nav {
   flex: 1;
   min-height: 0;
@@ -319,6 +321,10 @@ table.data tbody tr:nth-child(even):hover td { background: var(--brand-soft); }
   font-weight: 600;
 }
 .btn.ghost:hover { border-color: var(--brand); color: var(--brand); background: #fff; }
+/* Selected option in a row of filter buttons */
+.btn.ghost.active, .btn.ghost.active:hover {
+  background: var(--brand-soft); border-color: var(--brand); color: var(--brand);
+}
 .btn.danger { background: var(--brand); color: #fff; }
 .btn.danger:hover { background: var(--brand-dark); }
 .btn.sm { padding: 6px 11px; font-size: 12px; }
@@ -827,6 +833,7 @@ table.data tbody tr:nth-child(even):hover td { background: var(--brand-soft); }
   margin-bottom: 16px;
 }
 .analytics-tabs { margin-bottom: 16px; }
+.analytics-filters .field { padding: 6px 11px; font-size: 12px; background: #fff; }
 .analytics-kpi { text-align: left; width: 100%; cursor: pointer; border: 1px solid var(--line); }
 .analytics-kpi:hover { border-color: var(--brand); }
 .kpi-delta { font-size: 12px; font-weight: 700; margin-top: 4px; }
@@ -1755,7 +1762,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   background: #1a1a1a; color: #fff; padding: 10px 14px; border-radius: 12px;
   box-shadow: 0 12px 32px rgba(0,0,0,0.18); z-index: 30;
 }
-.users-bulk-bar .btn.ghost { color: #fff; border-color: #444; }
+.users-bulk-bar .btn.ghost { background: transparent; color: #fff; border-color: #555; }
 .users-bulk-bar .btn.ghost:hover { background: #333; color: #fff; }
 
 .preview-hero { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 16px; min-width: 0; }

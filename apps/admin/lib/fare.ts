@@ -19,14 +19,10 @@ const SERVICE_FIELDS: Record<string, FareField[]> = {
   RIDE: ['baseFare', 'perKm', 'perMinute', 'minFare'],
   DELIVERY: ['baseFare', 'perKm', 'perMinute', 'minFare'],
   PER_HOUR: ['perHour', 'minFare'],
-  CAR_RENTAL: ['perHour', 'minFare'],
-  EXPERIENCES: ['baseFare', 'minFare'],
 };
 
 export function serviceLabel(value: string) {
-  const found = BOOKABLE_SERVICES.find((s) => s.value === value);
-  if (found) return found.label;
-  return `${value === 'CAR_RENTAL' ? 'Car rental' : 'Experiences'} (not in mobile app)`;
+  return BOOKABLE_SERVICES.find((s) => s.value === value)?.label ?? value;
 }
 
 export function usesField(serviceType: string, field: FareField) {
@@ -107,8 +103,6 @@ export function previewFare(
     raw = p.baseFare + trip.km * p.perKm + trip.minutes * p.perMinute;
   } else if (p.serviceType === 'PER_HOUR') {
     raw = Math.max(1, trip.hours) * p.perHour;
-  } else if (p.serviceType === 'CAR_RENTAL') {
-    raw = Math.max(1, Math.ceil(trip.hours / 24)) * p.perHour;
   }
   const guidance = Math.max(p.minFare, round2(raw));
   const fee = round2(guidance * (MARKETPLACE_FEE_PCT / 100));

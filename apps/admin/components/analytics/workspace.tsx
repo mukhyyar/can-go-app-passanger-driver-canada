@@ -207,7 +207,7 @@ export function AnalyticsWorkspace() {
           {RANGE_OPTIONS.map((r) => (
             <button
               key={r.id}
-              className={`chip ${params.get('range') === r.id || (!params.get('range') && r.id === '7d') ? 'ok' : ''}`}
+              className={`btn ghost sm ${params.get('range') === r.id || (!params.get('range') && r.id === '7d') ? 'active' : ''}`}
               onClick={() => setParam({ range: r.id, from: r.id === 'custom' ? params.get('from') : null, to: r.id === 'custom' ? params.get('to') : null })}
             >
               {r.label}
@@ -221,7 +221,7 @@ export function AnalyticsWorkspace() {
           )}
         </div>
         <div className="row" style={{ marginTop: 8 }}>
-          <select className="field" style={{ width: 180, margin: 0 }} value={params.get('compare') ?? 'period'} onChange={(e) => setParam({ compare: e.target.value })}>
+          <select className="field" style={{ width: 220, margin: 0 }} value={params.get('compare') ?? 'period'} onChange={(e) => setParam({ compare: e.target.value })}>
             <option value="period">Compare previous period</option>
             <option value="year">Compare previous year</option>
             <option value="none">No comparison</option>
@@ -811,7 +811,7 @@ function GeoBody({
     <>
       <div className="row" style={{ marginBottom: 10 }}>
         {Object.keys(layers).map((k) => (
-          <button key={k} className={`chip ${layer === k ? 'ok' : ''}`} onClick={() => setLayer(k)}>
+          <button key={k} className={`btn ghost sm ${layer === k ? 'active' : ''}`} onClick={() => setLayer(k)}>
             {labelize(k)}
           </button>
         ))}
@@ -958,10 +958,10 @@ function RetentionBody({ data }: { data: Record<string, unknown> }) {
         ))}
       </div>
       <div className="row" style={{ marginBottom: 10 }}>
-        <button className={`chip ${grain === 'weekly' ? 'ok' : ''}`} onClick={() => setGrain('weekly')}>
+        <button className={`btn ghost sm ${grain === 'weekly' ? 'active' : ''}`} onClick={() => setGrain('weekly')}>
           Weekly cohorts
         </button>
-        <button className={`chip ${grain === 'monthly' ? 'ok' : ''}`} onClick={() => setGrain('monthly')}>
+        <button className={`btn ghost sm ${grain === 'monthly' ? 'active' : ''}`} onClick={() => setGrain('monthly')}>
           Monthly cohorts
         </button>
       </div>

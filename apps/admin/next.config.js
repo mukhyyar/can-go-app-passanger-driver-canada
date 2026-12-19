@@ -6,6 +6,8 @@ const nextConfig = {
     return [
       { source: '/analytics', destination: '/', permanent: false },
       { source: '/live', destination: '/', permanent: false },
+      // Catalog only held car rental and experiences, which are not offered.
+      { source: '/catalog', destination: '/', permanent: false },
     ];
   },
 };

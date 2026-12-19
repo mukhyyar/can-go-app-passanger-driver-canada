@@ -631,6 +631,16 @@ export class AdminOpsController {
     return this.ops.upsertFareRule(user.id, id, dto, req.ip);
   }
 
+  @Delete('fare-rules/:id')
+  @RequirePermission('pricing.edit')
+  deleteFare(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Req() req: { ip?: string },
+  ) {
+    return this.ops.deleteFareRule(user.id, id, req.ip);
+  }
+
   @Get('vehicle-categories')
   @RequirePermission('pricing.view')
   vehicleCategories() {

@@ -189,7 +189,7 @@ export function formatMoney(amount?: number | null, currency = 'CAD'): string {
   if (amount == null || Number.isNaN(amount)) return '—';
   const code = currency.toUpperCase();
   const prefix =
-    code === 'CAD' ? 'CA$' : code === 'USD' ? 'US$' : code === 'EUR' ? '€' : `${code} `;
+    code === 'CAD' ? 'CA$' : code === 'EUR' ? '€' : `${code} `;
   const rounded = Math.round(amount * 100) / 100;
   const text =
     rounded === Math.floor(rounded)

@@ -10,7 +10,6 @@ const ZERO = new Decimal(0);
 export function currencyScale(currency: string): number {
   switch (currency.toUpperCase()) {
     case 'CAD':
-    case 'USD':
     case 'EUR':
     case 'GBP':
       return 2;

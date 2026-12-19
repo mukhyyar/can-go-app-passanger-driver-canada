@@ -19,6 +19,7 @@ import {
 } from 'class-validator';
 import { MAX_COMMISSION_PCT } from '../marketplace/commission.util';
 import { UserRole, DriverApprovalStatus } from '@prisma/client';
+import { OFFERED_SERVICE_TYPES } from '../marketplace/offered-services';
 
 export class ImpersonateDto {
   @IsString()
@@ -85,7 +86,7 @@ export class WalletAdjustDto {
   reason!: string;
 
   @IsOptional()
-  @IsString()
+  @IsIn(['CAD'])
   currency?: string;
 }
 
@@ -211,7 +212,7 @@ export class RefundDto {
 
 export class FareRuleDto {
   @IsString()
-  @IsIn(['RIDE', 'PER_HOUR', 'DELIVERY', 'CAR_RENTAL', 'EXPERIENCES'])
+  @IsIn(OFFERED_SERVICE_TYPES)
   serviceType!: string;
 
   @IsOptional()
@@ -220,8 +221,7 @@ export class FareRuleDto {
   vehicleClass?: string;
 
   @IsOptional()
-  @IsString()
-  @Matches(/^[A-Z]{3}$/)
+  @IsIn(['CAD'])
   currency?: string;
 
   @Type(() => Number)

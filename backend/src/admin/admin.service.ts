@@ -1,4 +1,5 @@
 import { DEFAULT_COMMISSION_PCT } from '../marketplace/commission.util';
+import { OFFERED_SERVICE_TYPES } from '../marketplace/offered-services';
 import {
   BadRequestException,
   ConflictException,
@@ -3337,7 +3338,11 @@ export class AdminOpsService {
         },
       }),
       this.prisma.fareRule.findMany({
-        where: { isActive: true },
+        where: {
+          isActive: true,
+          serviceType: { in: OFFERED_SERVICE_TYPES },
+          currency: 'CAD',
+        },
         orderBy: [{ serviceType: 'asc' }, { vehicleClass: 'asc' }],
       }),
     ]);
@@ -4500,8 +4505,23 @@ export class AdminOpsService {
 
   listFareRules() {
     return this.prisma.fareRule.findMany({
+      // Old non-CAD rules are listed so that they can be deleted.
+      where: { serviceType: { in: OFFERED_SERVICE_TYPES } },
       orderBy: [{ serviceType: 'asc' }, { vehicleClass: 'asc' }],
     });
+  }
+
+  async deleteFareRule(adminId: string, id: string, ip?: string) {
+    const before = await this.prisma.fareRule.findUnique({ where: { id } });
+    if (!before) throw new NotFoundException('Fare rule not found');
+    if (before.currency === 'CAD' && before.vehicleClass === '*') {
+      throw new BadRequestException(
+        'The general (*) rule is required for booking. Edit its rates instead.',
+      );
+    }
+    await this.prisma.fareRule.delete({ where: { id } });
+    await this.audit(adminId, 'PRICING_CHANGE', 'FareRule', id, { ip, before });
+    return { ok: true };
   }
 
   async upsertFareRule(
@@ -5840,7 +5860,10 @@ export class AdminOpsService {
   }
 
   listFlags() {
-    return this.prisma.featureFlag.findMany({ orderBy: { key: 'asc' } });
+    return this.prisma.featureFlag.findMany({
+      where: { key: { not: 'experiences_enabled' } },
+      orderBy: { key: 'asc' },
+    });
   }
 
   async setFlag(adminId: string, key: string, enabled: boolean) {
