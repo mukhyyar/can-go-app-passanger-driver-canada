@@ -160,8 +160,8 @@ export function AccountStatusBadge({
   archived?: boolean;
   anonymized?: boolean;
 }) {
-  if (anonymized) return <Chip tone="bad">Anonymized</Chip>;
-  if (archived) return <Chip tone="warn">Archived</Chip>;
+  if (anonymized) return <Chip tone="bad">Account deleted · data erased</Chip>;
+  if (archived) return <Chip tone="bad">Account deleted</Chip>;
   if (suspended) return <Chip tone="bad">Suspended</Chip>;
   return <Chip tone="ok">Active</Chip>;
 }

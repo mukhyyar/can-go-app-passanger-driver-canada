@@ -151,8 +151,8 @@ export function activeUserFilterChips(f: UsersFilters): Array<{ key: string; lab
   if (f.role) chips.push({ key: 'role', label: roleLabel(f.role) });
   if (f.status === 'active') chips.push({ key: 'status', label: 'Active' });
   if (f.status === 'suspended') chips.push({ key: 'status', label: 'Suspended' });
-  if (f.status === 'archived') chips.push({ key: 'status', label: 'Archived' });
-  if (f.status === 'anonymized') chips.push({ key: 'status', label: 'Anonymized' });
+  if (f.status === 'archived') chips.push({ key: 'status', label: 'Account deleted' });
+  if (f.status === 'anonymized') chips.push({ key: 'status', label: 'Deleted, data erased' });
   if (f.kyc) chips.push({ key: 'kyc', label: `KYC ${kycShort(f.kyc)}` });
   if (f.phoneVerified === 'true') chips.push({ key: 'phoneVerified', label: 'Phone verified' });
   if (f.phoneVerified === 'false') chips.push({ key: 'phoneVerified', label: 'Phone unverified' });

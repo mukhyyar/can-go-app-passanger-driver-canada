@@ -800,10 +800,8 @@ export class AdminOpsService {
     } else if (status === 'active' || params.suspended === 'false') {
       where.isSuspended = false;
       where.archivedAt = null;
-    } else {
-      // Default directory hides archived accounts
-      where.archivedAt = null;
     }
+    // With no status filter, deleted accounts are listed too, with their badge.
 
     if (params.phoneVerified === 'true') {
       where.phoneVerifiedAt = { not: null };
@@ -1166,10 +1164,10 @@ export class AdminOpsService {
         hasDriverProfile,
         roles,
         displayName: name,
-        accountStatus: u.archivedAt
-          ? 'ARCHIVED'
-          : u.anonymizedAt
-            ? 'ANONYMIZED'
+        accountStatus: u.anonymizedAt
+          ? 'ANONYMIZED'
+          : u.archivedAt
+            ? 'ARCHIVED'
             : u.isSuspended
               ? 'SUSPENDED'
               : 'ACTIVE',
@@ -1922,10 +1920,6 @@ export class AdminOpsService {
         walletPayouts >
       0;
     const hasActiveTrip = activePassengerRides + activeDriverRides > 0;
-    const canHardDelete =
-      !hasMarketplaceHistory &&
-      user.role !== UserRole.SUPER_ADMIN &&
-      user.role !== UserRole.ADMIN;
 
     return {
       user: {
@@ -1956,14 +1950,7 @@ export class AdminOpsService {
         hasActiveTrip
           ? 'User has an active trip — resolve or cancel it before destructive actions.'
           : null,
-        hasMarketplaceHistory
-          ? 'Financial / ride history exists — permanent delete is blocked; use anonymize to remove PII.'
-          : null,
-        user.role === UserRole.SUPER_ADMIN || user.role === UserRole.ADMIN
-          ? 'Admin accounts cannot be permanently deleted from this console.'
-          : null,
       ].filter(Boolean) as string[],
-      canHardDelete,
       hasMarketplaceHistory,
       hasActiveTrip,
     };
@@ -1985,16 +1972,16 @@ export class AdminOpsService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
     if (adminId === userId) {
-      throw new ForbiddenException('Cannot archive your own account');
+      throw new ForbiddenException('Cannot delete your own account');
     }
     if (user.role === UserRole.SUPER_ADMIN && !dto.unarchive) {
-      throw new ForbiddenException('Cannot archive Super Admin');
+      throw new ForbiddenException('Cannot delete a Super Admin');
     }
 
     const impact = await this.userLifecycleImpact(userId);
     if (!dto.unarchive && impact.hasActiveTrip) {
       throw new BadRequestException(
-        'Cannot archive while user has an active trip. Resolve the trip first.',
+        'Cannot delete while user has an active trip. Resolve the trip first.',
       );
     }
 
@@ -2044,253 +2031,6 @@ export class AdminOpsService {
         : updated.isSuspended
           ? 'SUSPENDED'
           : 'ACTIVE',
-    };
-  }
-
-  async anonymizeUser(
-    adminId: string,
-    userId: string,
-    dto: { reason: string; confirmName: string },
-    ip?: string,
-  ) {
-    if (!dto.reason || dto.reason.trim().length < 4) {
-      throw new BadRequestException('Reason required (min 4 characters)');
-    }
-    const impact = await this.userLifecycleImpact(userId);
-    const expected = `ANONYMIZE ${impact.user.displayName}`.toUpperCase();
-    if ((dto.confirmName || '').trim().toUpperCase() !== expected) {
-      throw new BadRequestException(`Type exactly: ${expected}`);
-    }
-    if (adminId === userId) {
-      throw new ForbiddenException('Cannot anonymize your own account');
-    }
-    if (
-      impact.user.role === UserRole.SUPER_ADMIN ||
-      impact.user.role === UserRole.ADMIN
-    ) {
-      throw new ForbiddenException('Cannot anonymize admin accounts');
-    }
-    if (impact.hasActiveTrip) {
-      throw new BadRequestException(
-        'Cannot anonymize while user has an active trip. Resolve the trip first.',
-      );
-    }
-    if (impact.user.anonymizedAt) {
-      throw new BadRequestException('User is already anonymized');
-    }
-
-    const stamp = Date.now().toString(36);
-    const anonEmail = `deleted+${userId.slice(0, 8)}.${stamp}@anonymized.invalid`;
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          email: anonEmail,
-          phoneE164: null,
-          phoneVerifiedAt: null,
-          passwordHash: null,
-          adminTotpSecret: null,
-          adminTotpEnabled: false,
-          isSuspended: true,
-          archivedAt: new Date(),
-          anonymizedAt: new Date(),
-        },
-      });
-
-      if (impact.user.displayName) {
-        await tx.passengerProfile.updateMany({
-          where: { userId },
-          data: {
-            fullName: 'Deleted User',
-            isVip: false,
-            vipRequestedAt: null,
-            referralCode: null,
-          },
-        });
-        await tx.driverProfile.updateMany({
-          where: { userId },
-          data: {
-            fullName: 'Deleted User',
-            legalName: 'Deleted User',
-            isActivated: false,
-            baseLocation: '',
-            baseLatitude: null,
-            baseLongitude: null,
-            referredByCode: null,
-            approvalStatus: DriverApprovalStatus.SUSPENDED,
-            kycCustomerMessage: null,
-            kycDecisionNote: null,
-          },
-        });
-      }
-
-      await tx.oAuthAccount.deleteMany({ where: { userId } });
-      await tx.deviceToken.deleteMany({ where: { userId } });
-      await tx.userSession.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-      await tx.refreshToken.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-      await tx.userLoginLink.updateMany({
-        where: { targetUserId: userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-      await tx.impersonationSession.updateMany({
-        where: { targetUserId: userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-      await tx.watchlistEntry.deleteMany({ where: { userId } });
-    });
-
-    await this.audit(adminId, 'USER_ANONYMIZED', 'User', userId, {
-      ip,
-      reason: dto.reason.trim(),
-      before: {
-        email: impact.user.email,
-        phoneE164: impact.user.phoneE164,
-        displayName: impact.user.displayName,
-      },
-      after: { anonymized: true },
-      meta: {
-        impact: impact.counts,
-        retained: 'rides/payments/audit preserved',
-      },
-    });
-
-    return {
-      id: userId,
-      status: 'ANONYMIZED',
-      retained: impact.counts,
-      message: 'Personal data removed. Financial and audit records retained.',
-    };
-  }
-
-  async permanentlyDeleteUser(
-    adminId: string,
-    userId: string,
-    dto: { reason: string; confirmName: string },
-    ip?: string,
-  ) {
-    if (!dto.reason || dto.reason.trim().length < 4) {
-      throw new BadRequestException('Reason required (min 4 characters)');
-    }
-    if (adminId === userId) {
-      throw new ForbiddenException('Cannot delete your own account');
-    }
-
-    const impact = await this.userLifecycleImpact(userId);
-    const expected = `DELETE ${impact.user.displayName}`.toUpperCase();
-    if ((dto.confirmName || '').trim().toUpperCase() !== expected) {
-      throw new BadRequestException(`Type exactly: ${expected}`);
-    }
-
-    if (impact.user.role === UserRole.SUPER_ADMIN) {
-      const remaining = await this.prisma.user.count({
-        where: {
-          role: UserRole.SUPER_ADMIN,
-          id: { not: userId },
-          archivedAt: null,
-        },
-      });
-      if (remaining < 1) {
-        throw new ForbiddenException('Cannot delete the last Super Admin');
-      }
-      throw new ForbiddenException(
-        'Super Admin accounts cannot be permanently deleted',
-      );
-    }
-    if (impact.user.role === UserRole.ADMIN) {
-      throw new ForbiddenException(
-        'Admin accounts cannot be permanently deleted',
-      );
-    }
-    if (impact.hasActiveTrip) {
-      throw new BadRequestException(
-        'Cannot delete while user has an active trip',
-      );
-    }
-    if (!impact.canHardDelete) {
-      throw new BadRequestException(
-        'Permanent delete blocked because ride/payment history exists. Use Anonymize instead to remove personal data while retaining legal/financial records.',
-      );
-    }
-
-    // Soft-clear actor refs that would block delete
-    await this.prisma.auditLog.updateMany({
-      where: { actorId: userId },
-      data: { actorId: null },
-    });
-
-    const authoredNotes = await this.prisma.kycReviewNote.count({
-      where: { authorId: userId },
-    });
-    const authoredUserNotes = await this.prisma.userInternalNote.count({
-      where: { authorId: userId },
-    });
-    if (authoredNotes + authoredUserNotes > 0) {
-      throw new BadRequestException(
-        'User authored review/ops notes. Use Anonymize instead so historical notes remain attributable.',
-      );
-    }
-
-    // Snapshot for audit before delete
-    await this.audit(adminId, 'USER_DELETED', 'User', userId, {
-      ip,
-      reason: dto.reason.trim(),
-      before: {
-        email: impact.user.email,
-        phoneE164: impact.user.phoneE164,
-        displayName: impact.user.displayName,
-        role: impact.user.role,
-      },
-      meta: { impact: impact.counts, mode: 'hard_delete' },
-    });
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.refreshToken.deleteMany({ where: { userId } });
-      await tx.userSession.deleteMany({ where: { userId } });
-      await tx.deviceToken.deleteMany({ where: { userId } });
-      await tx.oAuthAccount.deleteMany({ where: { userId } });
-      await tx.otpChallenge.deleteMany({ where: { userId } });
-      await tx.watchlistEntry.deleteMany({ where: { userId } });
-      await tx.riskFlag.deleteMany({ where: { userId } });
-      await tx.userTagAssignment.deleteMany({ where: { userId } });
-      await tx.userInternalNote.deleteMany({ where: { userId } });
-      await tx.userLoginLink.deleteMany({
-        where: { OR: [{ targetUserId: userId }, { adminId: userId }] },
-      });
-      await tx.impersonationSession.deleteMany({
-        where: { OR: [{ targetUserId: userId }, { adminId: userId }] },
-      });
-      await tx.notificationDelivery.deleteMany({ where: { userId } });
-      await tx.rating.deleteMany({
-        where: { OR: [{ fromUserId: userId }, { toUserId: userId }] },
-      });
-      await tx.supportCase.updateMany({
-        where: { createdById: userId },
-        data: { createdById: adminId },
-      });
-      await tx.supportCase.updateMany({
-        where: { assigneeId: userId },
-        data: { assigneeId: null },
-      });
-      await tx.refund.updateMany({
-        where: { requestedById: userId },
-        data: { requestedById: adminId },
-      });
-
-      await tx.user.delete({ where: { id: userId } });
-    });
-
-    return {
-      id: userId,
-      status: 'DELETED',
-      message:
-        'Account permanently deleted. No marketplace history was present.',
     };
   }
 

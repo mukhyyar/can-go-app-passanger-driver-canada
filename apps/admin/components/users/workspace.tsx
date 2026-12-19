@@ -833,9 +833,7 @@ export function UsersWorkspace() {
                   </button>
                 )}
                 <div className="menu-group">DANGER ZONE</div>
-                {(hasPermission(me?.permissions, 'users.archive') ||
-                  hasPermission(me?.permissions, 'users.anonymize') ||
-                  hasPermission(me?.permissions, 'users.delete')) && (
+                {hasPermission(me?.permissions, 'users.archive') && (
                   <button
                     type="button"
                     onClick={() => {
@@ -843,7 +841,7 @@ export function UsersWorkspace() {
                       setMenu(null);
                     }}
                   >
-                    Archive / Anonymize / Delete…
+                    Delete / Restore account…
                   </button>
                 )}
                 <button type="button" onClick={() => { setPreview(u); setMenu(null); }}>Quick Preview</button>

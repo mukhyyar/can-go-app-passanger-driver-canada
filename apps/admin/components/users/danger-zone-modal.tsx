@@ -6,7 +6,7 @@ import { useAuth } from '../../lib/auth';
 import { Modal } from '../ui';
 import { useToast } from '../toast';
 
-type Mode = 'archive' | 'unarchive' | 'anonymize' | 'delete';
+type Mode = 'archive' | 'unarchive';
 
 type LifecycleImpact = {
   user: {
@@ -27,7 +27,6 @@ type LifecycleImpact = {
     openCases: number;
   };
   warnings: string[];
-  canHardDelete: boolean;
   hasMarketplaceHistory: boolean;
   hasActiveTrip: boolean;
 };
@@ -61,8 +60,6 @@ export function DangerZoneModal({
   const [err, setErr] = useState<string | null>(null);
 
   const canArchive = hasPermission(me?.permissions, 'users.archive');
-  const canAnonymize = hasPermission(me?.permissions, 'users.anonymize');
-  const canDelete = hasPermission(me?.permissions, 'users.delete');
 
   useEffect(() => {
     api<LifecycleImpact>(`/admin/users/${userId}/lifecycle`)
@@ -71,45 +68,23 @@ export function DangerZoneModal({
   }, [userId]);
 
   const name = impact?.user.displayName || displayName;
-  const confirmArchivePhrase = `ARCHIVE ${name}`.toUpperCase();
-  const confirmAnonymizePhrase = `ANONYMIZE ${name}`.toUpperCase();
-  const confirmDeletePhrase = `DELETE ${name}`.toUpperCase();
-
-  const title =
-    mode === 'archive'
-      ? 'Archive account'
-      : mode === 'unarchive'
-        ? 'Unarchive account'
-        : mode === 'anonymize'
-          ? 'Anonymize personal data'
-          : 'Permanently delete account';
+  const expected = `DELETE ${name}`.toUpperCase();
+  const title = mode === 'archive' ? 'Delete account' : 'Restore account';
 
   async function submit() {
     setBusy(true);
     setErr(null);
     try {
-      if (mode === 'archive' || mode === 'unarchive') {
-        await api(`/admin/users/${userId}/archive`, {
-          method: 'POST',
-          body: JSON.stringify({ reason, unarchive: mode === 'unarchive' }),
-        });
-        toast.push(mode === 'unarchive' ? 'Account unarchived' : 'Account archived');
-        onDone({ status: mode === 'unarchive' ? 'ACTIVE' : 'ARCHIVED' });
-      } else if (mode === 'anonymize') {
-        await api(`/admin/users/${userId}/anonymize`, {
-          method: 'POST',
-          body: JSON.stringify({ reason, confirmName }),
-        });
-        toast.push('Personal data anonymized');
-        onDone({ status: 'ANONYMIZED' });
-      } else {
-        await api(`/admin/users/${userId}/delete`, {
-          method: 'POST',
-          body: JSON.stringify({ reason, confirmName }),
-        });
-        toast.push('Account permanently deleted');
-        onDone({ status: 'DELETED', redirected: true });
-      }
+      await api(`/admin/users/${userId}/archive`, {
+        method: 'POST',
+        body: JSON.stringify({ reason, unarchive: mode === 'unarchive' }),
+      });
+      toast.push(
+        mode === 'unarchive'
+          ? 'Account restored. It stays suspended until you reactivate it.'
+          : 'Account marked as deleted',
+      );
+      onDone({ status: mode === 'unarchive' ? 'ACTIVE' : 'ARCHIVED' });
       onClose();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -120,16 +95,7 @@ export function DangerZoneModal({
     }
   }
 
-  const needsTyped =
-    mode === 'anonymize' || mode === 'delete' || mode === 'archive';
-  const expected =
-    mode === 'archive'
-      ? confirmArchivePhrase
-      : mode === 'anonymize'
-        ? confirmAnonymizePhrase
-        : mode === 'delete'
-          ? confirmDeletePhrase
-          : '';
+  const needsTyped = mode === 'archive';
   const typedOk = !needsTyped || confirmName.trim().toUpperCase() === expected;
   const reasonOk = reason.trim().length >= 4;
 
@@ -138,30 +104,8 @@ export function DangerZoneModal({
       <div className="danger-zone">
         <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
           {canArchive && !anonymized && (
-            <button
-              type="button"
-              className={`btn ghost sm ${mode === 'archive' || mode === 'unarchive' ? 'on' : ''}`}
-              onClick={() => setMode(archived ? 'unarchive' : 'archive')}
-            >
-              {archived ? 'Unarchive' : 'Archive'}
-            </button>
-          )}
-          {canAnonymize && !anonymized && (
-            <button
-              type="button"
-              className={`btn ghost sm ${mode === 'anonymize' ? 'on' : ''}`}
-              onClick={() => setMode('anonymize')}
-            >
-              Anonymize
-            </button>
-          )}
-          {canDelete && !anonymized && (
-            <button
-              type="button"
-              className={`btn danger sm ${mode === 'delete' ? 'on' : ''}`}
-              onClick={() => setMode('delete')}
-            >
-              Permanently delete
+            <button type="button" className="btn ghost sm on">
+              {archived ? 'Restore account' : 'Delete account'}
             </button>
           )}
         </div>
@@ -190,21 +134,10 @@ export function DangerZoneModal({
                 {w}
               </p>
             ))}
-            {mode === 'delete' && !impact.canHardDelete && (
-              <p className="err">
-                Permanent delete is blocked. Use <strong>Anonymize</strong> to remove PII while
-                keeping rides, payments, and audit history.
-              </p>
-            )}
-            {mode === 'anonymize' && (
-              <p className="muted">
-                Email, phone, name, login credentials and devices will be wiped. Rides, payments,
-                refunds and audit logs are retained.
-              </p>
-            )}
             {mode === 'archive' && (
               <p className="muted">
-                Account is hidden from the default user directory and loses login access immediately.
+                The user loses access immediately and is marked “Account deleted”. All their data,
+                rides, payments and history are kept.
               </p>
             )}
           </div>
@@ -244,26 +177,17 @@ export function DangerZoneModal({
           </button>
           <button
             type="button"
-            className={`btn sm ${mode === 'delete' || mode === 'anonymize' ? 'danger' : ''}`}
+            className={`btn sm ${mode === 'archive' ? 'danger' : ''}`}
             disabled={
               busy ||
+              !canArchive ||
               !reasonOk ||
               !typedOk ||
-              (mode === 'delete' && impact != null && !impact.canHardDelete) ||
-              (mode === 'anonymize' && !!impact?.hasActiveTrip) ||
               (mode === 'archive' && !!impact?.hasActiveTrip)
             }
             onClick={() => void submit()}
           >
-            {busy
-              ? 'Working…'
-              : mode === 'archive'
-                ? 'Archive account'
-                : mode === 'unarchive'
-                  ? 'Unarchive account'
-                  : mode === 'anonymize'
-                    ? 'Anonymize data'
-                    : 'Delete forever'}
+            {busy ? 'Working…' : title}
           </button>
         </div>
       </div>

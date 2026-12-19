@@ -194,26 +194,6 @@ export class UserArchiveDto {
   unarchive?: boolean;
 }
 
-export class UserAnonymizeDto {
-  @IsString()
-  @MinLength(4)
-  reason!: string;
-
-  @IsString()
-  @MinLength(4)
-  confirmName!: string;
-}
-
-export class UserDeleteDto {
-  @IsString()
-  @MinLength(4)
-  reason!: string;
-
-  @IsString()
-  @MinLength(4)
-  confirmName!: string;
-}
-
 export class RefundDto {
   @IsOptional()
   @Type(() => Number)

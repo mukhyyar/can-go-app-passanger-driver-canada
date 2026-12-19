@@ -63,8 +63,8 @@ export function UserFilterDrawer({
             <option value="">Any</option>
             <option value="active">Active</option>
             <option value="suspended">Suspended</option>
-            <option value="archived">Archived</option>
-            <option value="anonymized">Anonymized</option>
+            <option value="archived">Account deleted</option>
+            <option value="anonymized">Deleted, data erased</option>
           </select>
         </label>
         <label>

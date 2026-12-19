@@ -1190,6 +1190,12 @@ export class DriversService {
     });
     if (!existing) throw new NotFoundException('Vehicle not found');
 
+    // Deleting the vehicle unlinks it from past offers, so note which ones first.
+    const offers = await this.prisma.offer.findMany({
+      where: { vehicleId },
+      select: { id: true },
+    });
+
     // Preserve KYC audit history: soft-delete photos, detach FK, then delete vehicle.
     await this.prisma.$transaction(async (tx) => {
       await tx.driverDocument.updateMany({
@@ -1228,6 +1234,9 @@ export class DriversService {
     await this.audit(userId, 'VEHICLE_DELETED', 'Vehicle', vehicleId, ip, {
       source: 'DRIVER_APP',
       plate: existing.plate,
+      // Kept for police or legal requests.
+      vehicle: JSON.parse(JSON.stringify(existing)),
+      offerIds: offers.map((o) => o.id),
     });
     return { ok: true };
   }

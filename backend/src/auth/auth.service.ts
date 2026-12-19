@@ -699,13 +699,6 @@ export class AuthService {
       throw err;
     }
 
-    // Only after successful DB update: best-effort delete previous objects.
-    for (const oldKey of previousKeys) {
-      if (oldKey !== key) {
-        await this.storage.deleteObject(oldKey);
-      }
-    }
-
     let avatarUrl: string | null = null;
     try {
       avatarUrl = await this.storage.getSignedGetUrl(key, 3600);
@@ -715,7 +708,10 @@ export class AuthService {
     } catch {
       avatarUrl = null;
     }
-    await this.audit(userId, 'avatar.upload', 'User', userId);
+    // Previous photos stay in storage; their keys are kept for legal requests.
+    await this.audit(userId, 'avatar.upload', 'User', userId, undefined, {
+      previousKeys,
+    });
     return {
       avatarUrl,
       avatarStorageKey: key,
@@ -754,13 +750,9 @@ export class AuthService {
       }
     });
 
-    if (this.storage.isReady()) {
-      for (const key of keys) {
-        await this.storage.deleteObject(key);
-      }
-    }
-
-    await this.audit(userId, 'avatar.delete', 'User', userId);
+    await this.audit(userId, 'avatar.delete', 'User', userId, undefined, {
+      previousKeys: keys,
+    });
     return {
       avatarUrl: null,
       avatarStorageKey: null,
@@ -1354,10 +1346,12 @@ export class AuthService {
     resource?: string,
     resourceId?: string,
     ip?: string,
+    meta?: Record<string, string[]>,
   ) {
     try {
       await this.prisma.auditLog.create({
         data: {
+          meta,
           actorId,
           action,
           resource,

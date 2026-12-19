@@ -43,9 +43,7 @@ import {
   ResetPasswordDto,
   ReviewPayoutDetailsDto,
   SuspendDto,
-  UserAnonymizeDto,
   UserArchiveDto,
-  UserDeleteDto,
   UserNoteDto,
   UserTagDto,
   WalletAdjustDto,
@@ -244,28 +242,6 @@ export class AdminOpsController {
     @Req() req: { ip?: string },
   ) {
     return this.ops.archiveUser(user.id, id, dto, req.ip);
-  }
-
-  @Post('users/:id/anonymize')
-  @RequirePermission('users.anonymize')
-  anonymizeUser(
-    @CurrentUser() user: AuthUser,
-    @Param('id') id: string,
-    @Body() dto: UserAnonymizeDto,
-    @Req() req: { ip?: string },
-  ) {
-    return this.ops.anonymizeUser(user.id, id, dto, req.ip);
-  }
-
-  @Post('users/:id/delete')
-  @RequirePermission('users.delete')
-  deleteUser(
-    @CurrentUser() user: AuthUser,
-    @Param('id') id: string,
-    @Body() dto: UserDeleteDto,
-    @Req() req: { ip?: string },
-  ) {
-    return this.ops.permanentlyDeleteUser(user.id, id, dto, req.ip);
   }
 
   @Post('users/:id/impersonate')

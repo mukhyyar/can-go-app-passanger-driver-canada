@@ -184,8 +184,6 @@ export function User360Workspace() {
   const canRisk = hasPermission(me?.permissions, 'risk.act');
   const canImpersonate = hasPermission(me?.permissions, 'users.impersonate');
   const canArchive = hasPermission(me?.permissions, 'users.archive');
-  const canAnonymize = hasPermission(me?.permissions, 'users.anonymize');
-  const canDelete = hasPermission(me?.permissions, 'users.delete');
   const canPayoutReview = hasPermission(me?.permissions, 'finance.payout_review');
   const canWalletView = hasPermission(me?.permissions, 'finance.view');
   const canWalletManage = hasPermission(me?.permissions, 'finance.wallet_manage');
@@ -406,7 +404,7 @@ export function User360Workspace() {
               Reset password
             </button>
           )}
-          {canSuspend && (
+          {canSuspend && !isArchived && (
             <button type="button" className="btn danger sm" onClick={() => setSuspendOpen(true)}>
               {user.isSuspended ? 'Reactivate' : 'Suspend'}
             </button>
@@ -464,7 +462,7 @@ export function User360Workspace() {
                 >
                   Add internal note
                 </button>
-                {(canArchive || canAnonymize || canDelete) && (
+                {canArchive && !isAnonymized && (
                   <button
                     type="button"
                     onClick={() => {
@@ -560,7 +558,7 @@ export function User360Workspace() {
             isDriver={isDriver}
             isPassenger={isPassenger}
             isDual={isDual}
-            canDanger={canArchive || canAnonymize || canDelete}
+            canDanger={canArchive && !isAnonymized}
             onOpenDanger={() => setDangerOpen(true)}
           />
         )}
@@ -876,8 +874,7 @@ function OverviewTab(props: {
       {canDanger && (
         <Card title="Danger zone">
           <p className="muted" style={{ marginTop: 0 }}>
-            Archive hides the account. Anonymize removes personal data but keeps rides/payments/audit.
-            Permanent delete is only allowed when no marketplace history exists.
+            Deleting blocks sign-in. All data is kept and the account can be restored.
           </p>
           <button type="button" className="btn danger sm" onClick={onOpenDanger}>
             Open danger zone
