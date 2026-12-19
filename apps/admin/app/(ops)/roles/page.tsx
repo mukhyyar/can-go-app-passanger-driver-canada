@@ -24,7 +24,8 @@ export default function RolesPage() {
       api<{ permissions: string[] }>('/admin/permissions'),
     ]);
     setRoles(r);
-    setCatalog(c.permissions);
+    // Team management always stays with Super Admins.
+    setCatalog(c.permissions.filter((p) => p !== 'roles.manage'));
     const next: Record<string, Set<string>> = {};
     for (const role of r) {
       next[role.id] = new Set(role.permissions.map((p) => p.permission));
@@ -58,7 +59,7 @@ export default function RolesPage() {
   return (
     <div>
       <h1 className="page-title">Roles & permissions</h1>
-      <p className="page-sub">Super Admin bypasses checks. Impersonate, refund, suspend, pricing.edit, and roles.manage stay tightly held.</p>
+      <p className="page-sub">Super Admin always has everything. Changes to other roles apply immediately.</p>
       {msg && <p className="muted">{msg}</p>}
       <div className="table-toolbar">
         <input

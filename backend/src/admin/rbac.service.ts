@@ -1,4 +1,9 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PERMISSIONS, ROLE_SEEDS, type Permission } from '../auth/permissions';
@@ -25,40 +30,60 @@ export class AdminRbacService implements OnModuleInit {
         },
         update: { name: seed.name, description: seed.description },
       });
-      const existing = await this.prisma.adminRolePermission.findMany({
-        where: { roleId: role.id },
+      // Only permissions never applied before are added, so what a Super Admin
+      // switched off stays off. Super Admin always holds everything.
+      const applied = new Set(
+        seed.slug === 'super-admin' ? [] : (role.seededPermissions ?? []),
+      );
+      const fresh = seed.permissions.filter((p) => !applied.has(p));
+      if (fresh.length) {
+        await this.prisma.adminRolePermission.createMany({
+          data: fresh.map((permission) => ({ roleId: role.id, permission })),
+          skipDuplicates: true,
+        });
+      }
+      await this.prisma.adminRole.update({
+        where: { id: role.id },
+        data: { seededPermissions: [...seed.permissions] },
       });
-      const have = new Set(existing.map((e) => e.permission));
-      const want = new Set(seed.permissions);
-      for (const p of seed.permissions) {
-        if (!have.has(p)) {
-          await this.prisma.adminRolePermission.createMany({
-            data: [{ roleId: role.id, permission: p }],
-            skipDuplicates: true,
-          });
-        }
-      }
-      for (const row of existing) {
-        if (!want.has(row.permission as Permission)) {
-          await this.prisma.adminRolePermission.delete({
-            where: { id: row.id },
-          });
-        }
-      }
     }
+    await this.alignAdminAccounts();
+  }
 
+  /** Keeps each admin's account type in step with the role assigned to them. */
+  private async alignAdminAccounts() {
     const superRole = await this.prisma.adminRole.findUnique({
       where: { slug: 'super-admin' },
     });
-    if (superRole) {
+    if (!superRole) return;
+
+    await this.prisma.user.updateMany({
+      where: { role: UserRole.SUPER_ADMIN, adminRoleId: null },
+      data: { adminRoleId: superRole.id },
+    });
+    const supers = await this.prisma.user.count({
+      where: { role: UserRole.SUPER_ADMIN, adminRoleId: superRole.id },
+    });
+    if (supers === 0) {
+      // First boot: whoever is already an admin owns the portal.
       await this.prisma.user.updateMany({
-        where: {
-          role: { in: [UserRole.ADMIN, UserRole.SUPER_ADMIN] },
-          adminRoleId: null,
-        },
+        where: { role: UserRole.ADMIN, adminRoleId: null },
         data: { adminRoleId: superRole.id, role: UserRole.SUPER_ADMIN },
       });
+      return;
     }
+    // Someone moved to another role must lose the Super Admin bypass.
+    await this.prisma.user.updateMany({
+      where: {
+        role: UserRole.SUPER_ADMIN,
+        adminRoleId: { not: superRole.id },
+      },
+      data: { role: UserRole.ADMIN },
+    });
+    await this.prisma.user.updateMany({
+      where: { role: UserRole.ADMIN, adminRoleId: superRole.id },
+      data: { role: UserRole.SUPER_ADMIN },
+    });
   }
 
   async ensureFlagsAndTemplates() {
@@ -127,50 +152,43 @@ export class AdminRbacService implements OnModuleInit {
     });
   }
 
-  async setRolePermissions(roleId: string, permissions: string[]) {
+  async setRolePermissions(
+    actorId: string,
+    roleId: string,
+    permissions: string[],
+  ) {
     const role = await this.prisma.adminRole.findUnique({
-      where: { id: roleId },
-    });
-    if (!role) throw new Error('Role not found');
-    await this.prisma.adminRolePermission.deleteMany({ where: { roleId } });
-    if (permissions.length) {
-      await this.prisma.adminRolePermission.createMany({
-        data: permissions.map((permission) => ({ roleId, permission })),
-      });
-    }
-    return this.prisma.adminRole.findUnique({
       where: { id: roleId },
       include: { permissions: true },
     });
-  }
-
-  async assignUserRole(userId: string, adminRoleId: string | null) {
-    return this.prisma.user.update({
-      where: { id: userId },
-      data: { adminRoleId },
-      select: {
-        id: true,
-        email: true,
-        role: true,
-        adminRole: { select: { slug: true, name: true } },
+    if (!role) throw new NotFoundException('Role not found');
+    if (role.slug === 'super-admin') {
+      throw new ForbiddenException('The Super Admin role cannot be changed');
+    }
+    // Managing the team stays with Super Admins.
+    const next = [...new Set(permissions)].filter(
+      (p): p is Permission =>
+        (PERMISSIONS as readonly string[]).includes(p) && p !== 'roles.manage',
+    );
+    await this.prisma.adminRolePermission.deleteMany({ where: { roleId } });
+    if (next.length) {
+      await this.prisma.adminRolePermission.createMany({
+        data: next.map((permission) => ({ roleId, permission })),
+      });
+    }
+    await this.prisma.auditLog.create({
+      data: {
+        actorId,
+        action: 'ROLE_PERMISSIONS_CHANGED',
+        resource: 'AdminRole',
+        resourceId: roleId,
+        before: { permissions: role.permissions.map((p) => p.permission) },
+        after: { permissions: next },
       },
     });
-  }
-
-  listAdminUsers() {
-    return this.prisma.user.findMany({
-      where: { role: { in: [UserRole.ADMIN, UserRole.SUPER_ADMIN] } },
-      select: {
-        id: true,
-        email: true,
-        phoneE164: true,
-        role: true,
-        isSuspended: true,
-        adminTotpEnabled: true,
-        adminRole: { select: { id: true, slug: true, name: true } },
-        createdAt: true,
-      },
-      orderBy: { createdAt: 'asc' },
+    return this.prisma.adminRole.findUnique({
+      where: { id: roleId },
+      include: { permissions: true },
     });
   }
 }

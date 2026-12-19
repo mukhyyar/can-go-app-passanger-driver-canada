@@ -215,3 +215,12 @@ export class OAuthLinkPhoneDto {
   })
   phoneE164!: string;
 }
+
+export class AdminChangePasswordDto {
+  @IsString()
+  currentPassword!: string;
+
+  @IsString()
+  @MinLength(10)
+  newPassword!: string;
+}

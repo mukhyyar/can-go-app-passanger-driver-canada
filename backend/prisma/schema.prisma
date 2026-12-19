@@ -167,6 +167,8 @@ model AdminRole {
   name        String
   description String                @default("")
   isSystem    Boolean               @default(true)
+  /// Default permissions already applied, so later edits are not overwritten.
+  seededPermissions String[] @default([])
   permissions AdminRolePermission[]
   users       User[]
   createdAt   DateTime              @default(now())
@@ -197,6 +199,9 @@ model User {
   anonymizedAt         DateTime?
   adminTotpSecret      String?
   adminTotpEnabled     Boolean               @default(false)
+  adminName            String?
+  /// Set when someone else chose the password; cleared once they change it.
+  mustChangePassword   Boolean               @default(false)
   adminRoleId          String?
   adminRole            AdminRole?            @relation(fields: [adminRoleId], references: [id])
   createdAt            DateTime              @default(now())

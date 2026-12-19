@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { hasPermission } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { activeItem, activeTab, visibleNav } from '../lib/nav';
+import { activeItem, activeTab, canOpen, visibleNav } from '../lib/nav';
 import { CommandPalette } from './palette';
 import { DriverNotices } from './notices';
 import { BrandLogo } from './brand-logo';
@@ -25,6 +25,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
     if (!token) router.replace('/login');
   }, [ready, token, router]);
 
+  // A temporary password or missing 2FA has to be sorted out before anything else.
+  const needsSetup = Boolean(me?.mustChangePassword || me?.twoFactorRequired);
+  useEffect(() => {
+    if (ready && token && needsSetup && path !== '/account') router.replace('/account');
+  }, [ready, token, needsSetup, path, router]);
+
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -41,7 +47,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }
 
   const perms = me?.permissions ?? [];
-  const allowed = visibleNav((p) => hasPermission(perms, p));
+  const can = (p: string) => hasPermission(perms, p);
+  const allowed = needsSetup ? [] : visibleNav(can);
   const current = activeItem(allowed, path);
   // Tabs show on the listed pages only, not on detail pages under them.
   const currentTab = current && activeTab(current, path, searchParams);
@@ -141,11 +148,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <span className="search-btn-full">Search users, rides, plates, promos… ⌘K</span>
             <span className="search-btn-short">Search… ⌘K</span>
           </button>
-          <DriverNotices />
-          <div className="user-chip">
+          {!needsSetup && <DriverNotices />}
+          <Link href="/account" className="user-chip" title="My account">
             <b>{me?.adminRole?.name || me?.role}</b>
             <span>{me?.email}</span>
-          </div>
+          </Link>
           <button className="btn ghost sm sign-out-btn" onClick={logout} aria-label="Sign out">
             <span className="sign-out-text">Sign out</span>
             <span className="sign-out-icon" aria-hidden>⎋</span>
@@ -165,7 +172,16 @@ export function Shell({ children }: { children: React.ReactNode }) {
               ))}
             </nav>
           )}
-          {children}
+          {(needsSetup && path !== '/account') || !me ? (
+            <p className="muted">Loading…</p>
+          ) : canOpen(path, can) ? (
+            children
+          ) : (
+            <div>
+              <h1 className="page-title">No access</h1>
+              <p className="muted">Your role does not include this page. Ask a Super Admin if you need it.</p>
+            </div>
+          )}
         </div>
       </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} />

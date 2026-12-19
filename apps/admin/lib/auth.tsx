@@ -24,6 +24,9 @@ export type Me = {
   role: string;
   permissions?: string[];
   adminRole?: { slug: string; name: string } | null;
+  adminName?: string | null;
+  mustChangePassword?: boolean;
+  twoFactorRequired?: boolean;
   impersonation?: Tokens['impersonation'];
 };
 

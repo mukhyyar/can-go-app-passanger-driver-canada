@@ -436,6 +436,8 @@ function OverviewSection({
   const trendList = Array.isArray(data.trend) ? data.trend : [];
   const funnelSteps = Array.isArray(data.funnel?.steps) ? data.funnel.steps : [];
   const insightsList = Array.isArray(data.insights) ? data.insights : [];
+  // The server blanks money totals for roles without finance access.
+  const showMoney = trendList.some((t) => t.gmv != null);
   return (
     <>
       <NeedsAttention />
@@ -460,13 +462,13 @@ function OverviewSection({
       )}
       <div className="grid-2" style={{ marginBottom: 18 }}>
         <div className="panel">
-          <h3>Gross bookings &amp; rides · by {groupBy}</h3>
+          <h3>{showMoney ? 'Gross bookings & rides' : 'Rides'} · by {groupBy}</h3>
           <AreaChart
             labels={trendList.map((t) => formatBucketLabel(t.date, groupBy))}
-            a={trendList.map((t) => t.gmv)}
-            b={trendList.map((t) => t.rides)}
-            aLabel="Gross bookings"
-            bLabel="Rides"
+            a={trendList.map((t) => (showMoney ? t.gmv : t.rides))}
+            b={showMoney ? trendList.map((t) => t.rides) : []}
+            aLabel={showMoney ? 'Gross bookings' : 'Rides'}
+            bLabel={showMoney ? 'Rides' : ''}
           />
         </div>
         <div className="panel">

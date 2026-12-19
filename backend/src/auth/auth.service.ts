@@ -44,6 +44,15 @@ import {
   validateAvatarBuffer,
 } from './avatar.logic';
 
+function base32(bytes: Buffer): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const byte of bytes) bits += byte.toString(2).padStart(8, '0');
+  return (bits.match(/.{1,5}/g) ?? [])
+    .map((chunk) => alphabet[parseInt(chunk.padEnd(5, '0'), 2)])
+    .join('');
+}
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -589,6 +598,12 @@ export class AuthService {
       adminRole: user.adminRole
         ? { slug: user.adminRole.slug, name: user.adminRole.name }
         : null,
+      adminName: user.adminName,
+      mustChangePassword: user.mustChangePassword,
+      twoFactorRequired:
+        this.config.get<boolean>('admin.requireTwoFactor') === true &&
+        !user.adminTotpEnabled &&
+        (user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN),
       impersonation: actor?.impersonation,
     };
   }
@@ -839,6 +854,35 @@ export class AuthService {
   }
 
   /** Admin 2FA-ready: stores TOTP secret; enforcement happens on login when enabled. */
+  async changeAdminPassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ) {
+    await this.requireDb();
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user?.passwordHash) throw new NotFoundException();
+    if (user.role !== UserRole.ADMIN && user.role !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('Admin only');
+    }
+    // 400, not 401: the admin is signed in, only the entry is wrong.
+    if (!(await this.passwords.verify(user.passwordHash, currentPassword))) {
+      throw new BadRequestException('Current password is wrong');
+    }
+    if (newPassword === currentPassword) {
+      throw new BadRequestException('Choose a different password');
+    }
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash: await this.passwords.hash(newPassword),
+        mustChangePassword: false,
+      },
+    });
+    await this.audit(userId, 'auth.admin_password_change', 'User', userId);
+    return { ok: true };
+  }
+
   async adminTotpSetup(userId: string) {
     await this.requireDb();
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
@@ -847,16 +891,25 @@ export class AuthService {
       throw new ForbiddenException('Admin only');
     }
 
-    // Simple TOTP secret (base32-ish). Production should use otplib; Phase 1a scaffolds storage.
-    const secret = randomBytes(20).toString('hex');
+    // A stolen session must not be able to swap the authenticator.
+    if (user.adminTotpEnabled) {
+      throw new BadRequestException(
+        '2FA is already on. A Super Admin can reset it under Team.',
+      );
+    }
+
+    const key = randomBytes(20);
+    const secret = key.toString('hex');
+    // Authenticator apps read base32; the same key is stored as hex.
+    const appSecret = base32(key);
     await this.prisma.user.update({
       where: { id: userId },
       data: { adminTotpSecret: secret, adminTotpEnabled: false },
     });
 
     return {
-      secret,
-      otpauthUrl: `otpauth://totp/CAN-RIDE:${user.email}?secret=${secret}&issuer=CAN-RIDE`,
+      secret: appSecret,
+      otpauthUrl: `otpauth://totp/CAN-RIDE:${user.email}?secret=${appSecret}&issuer=CAN-RIDE`,
       enabled: false,
       note: 'Call POST /auth/admin/2fa/enable with a valid code to enforce 2FA on login',
     };
@@ -869,7 +922,7 @@ export class AuthService {
       throw new BadRequestException('Run 2FA setup first');
     }
     if (!this.verifyTotp(user.adminTotpSecret, dto.code)) {
-      throw new UnauthorizedException('Invalid 2FA code');
+      throw new BadRequestException('Invalid 2FA code');
     }
     await this.prisma.user.update({
       where: { id: userId },
@@ -885,6 +938,9 @@ export class AuthService {
     if (!user?.passwordHash) throw new NotFoundException();
     const ok = await this.passwords.verify(user.passwordHash, dto.password);
     if (!ok) throw new UnauthorizedException('Invalid password');
+    if (this.config.get<boolean>('admin.requireTwoFactor') === true) {
+      throw new BadRequestException('2FA is required for admin accounts');
+    }
     if (user.adminTotpEnabled && user.adminTotpSecret) {
       if (!this.verifyTotp(user.adminTotpSecret, dto.code)) {
         throw new UnauthorizedException('Invalid 2FA code');

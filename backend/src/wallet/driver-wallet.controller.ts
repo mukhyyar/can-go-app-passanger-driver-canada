@@ -14,6 +14,8 @@ import { Throttle } from '@nestjs/throttler';
 import { UserRole } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { RequirePermission } from '../auth/decorators/require-permission.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import {
   CurrentUser,
@@ -105,8 +107,9 @@ export class DriverWalletController {
   }
 
   @Post('admin/drivers/:driverId/financial-summary/email')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  @RequirePermission('finance.view')
   adminEmailFinancialSummary(
     @Param('driverId') driverId: string,
     @Body() dto: RequestFinancialSummaryDto,

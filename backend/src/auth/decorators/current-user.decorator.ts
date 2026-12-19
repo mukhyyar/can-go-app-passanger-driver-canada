@@ -6,6 +6,8 @@ export type AuthUser = {
   sessionId?: string;
   email?: string | null;
   permissions?: string[];
+  /** Admin who must change their password or set up 2FA first. */
+  accountSetupRequired?: boolean;
   impersonation?: {
     enabled: boolean;
     by?: string;

@@ -1,0 +1,3 @@
+ALTER TABLE "User" ADD COLUMN "adminName" TEXT;
+ALTER TABLE "User" ADD COLUMN "mustChangePassword" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "AdminRole" ADD COLUMN "seededPermissions" TEXT[] DEFAULT ARRAY[]::TEXT[];

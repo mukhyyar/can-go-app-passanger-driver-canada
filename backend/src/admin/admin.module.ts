@@ -6,6 +6,8 @@ import { WalletModule } from '../wallet/wallet.module';
 import { MarketplaceModule } from '../marketplace/marketplace.module';
 import { AdminOpsService } from './admin.service';
 import { AdminRbacService } from './rbac.service';
+import { AdminTeamController } from './team.controller';
+import { AdminTeamService } from './team.service';
 import { AdminOpsController } from './admin.controller';
 import { AdminAnalyticsService } from './analytics.service';
 import { AdminAnalyticsController } from './analytics.controller';
@@ -18,8 +20,17 @@ import { AdminAnalyticsController } from './analytics.controller';
     WalletModule,
     MarketplaceModule,
   ],
-  controllers: [AdminOpsController, AdminAnalyticsController],
-  providers: [AdminOpsService, AdminRbacService, AdminAnalyticsService],
+  controllers: [
+    AdminTeamController,
+    AdminOpsController,
+    AdminAnalyticsController,
+  ],
+  providers: [
+    AdminOpsService,
+    AdminRbacService,
+    AdminTeamService,
+    AdminAnalyticsService,
+  ],
   exports: [AdminOpsService, AdminRbacService, AdminAnalyticsService],
 })
 export class AdminModule {}

@@ -1548,6 +1548,9 @@ export class AdminOpsService {
     if (user.role === UserRole.SUPER_ADMIN && isSuspended) {
       throw new ForbiddenException('Cannot suspend Super Admin');
     }
+    if (user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('Manage team members under Administration → Team');
+    }
     const updated = await this.prisma.user.update({
       where: { id: userId },
       data: { isSuspended },
@@ -1792,10 +1795,7 @@ export class AdminOpsService {
     dto: { newPassword?: string; reason: string; revokeSessions?: boolean },
     ip?: string,
   ) {
-    const [admin, user] = await Promise.all([
-      this.prisma.user.findUnique({ where: { id: adminId } }),
-      this.prisma.user.findUnique({ where: { id: userId } }),
-    ]);
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
     if (user.anonymizedAt) {
       throw new BadRequestException(
@@ -1805,10 +1805,8 @@ export class AdminOpsService {
     if (user.role === UserRole.SUPER_ADMIN) {
       throw new ForbiddenException('Cannot reset Super Admin password');
     }
-    if (user.role === UserRole.ADMIN && admin?.role !== UserRole.SUPER_ADMIN) {
-      throw new ForbiddenException(
-        'Only Super Admin can reset an admin password',
-      );
+    if (user.role === UserRole.ADMIN) {
+      throw new ForbiddenException('Manage team members under Administration → Team');
     }
 
     const generated = !dto.newPassword?.trim();
@@ -1976,6 +1974,9 @@ export class AdminOpsService {
     }
     if (user.role === UserRole.SUPER_ADMIN && !dto.unarchive) {
       throw new ForbiddenException('Cannot delete a Super Admin');
+    }
+    if (user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('Manage team members under Administration → Team');
     }
 
     const impact = await this.userLifecycleImpact(userId);

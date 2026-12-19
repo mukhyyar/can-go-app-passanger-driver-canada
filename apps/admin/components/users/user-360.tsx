@@ -178,18 +178,21 @@ export function User360Workspace() {
     return all.filter((t) => t.show);
   }, [isDriver]);
 
-  const canSuspend = hasPermission(me?.permissions, 'users.suspend');
-  const canResetPassword = hasPermission(me?.permissions, 'users.reset_password');
   const canVip = hasPermission(me?.permissions, 'users.vip');
   const canRisk = hasPermission(me?.permissions, 'risk.act');
   const canImpersonate = hasPermission(me?.permissions, 'users.impersonate');
-  const canArchive = hasPermission(me?.permissions, 'users.archive');
   const canPayoutReview = hasPermission(me?.permissions, 'finance.payout_review');
   const canWalletView = hasPermission(me?.permissions, 'finance.view');
   const canWalletManage = hasPermission(me?.permissions, 'finance.wallet_manage');
   const canEditZones = hasPermission(me?.permissions, 'kyc.edit');
   const tags = asArr(data?.tags).map((t) => asObj(asObj(t).tag));
   const isArchived = Boolean(user.archivedAt);
+  // Admin accounts are managed only under Administration → Team.
+  const isTeam = role === 'ADMIN' || role === 'SUPER_ADMIN';
+  const canArchive = !isTeam && hasPermission(me?.permissions, 'users.archive');
+  const canSuspend = !isTeam && hasPermission(me?.permissions, 'users.suspend');
+  const canResetPassword = !isTeam && hasPermission(me?.permissions, 'users.reset_password');
+  const canEdit = hasPermission(me?.permissions, 'users.edit');
   const isAnonymized = Boolean(user.anonymizedAt);
 
   async function confirmSuspend(payload: { reason: string; category: string }) {
@@ -434,6 +437,8 @@ export function User360Workspace() {
                     {watchlist.length ? 'Remove watchlist' : 'Add to watchlist'}
                   </button>
                 ) : null}
+                {canEdit && (
+                  <>
                 <button
                   type="button"
                   onClick={() => {
@@ -462,6 +467,8 @@ export function User360Workspace() {
                 >
                   Add internal note
                 </button>
+                  </>
+                )}
                 {canArchive && !isAnonymized && (
                   <button
                     type="button"
@@ -614,6 +621,7 @@ export function User360Workspace() {
           <NotesTab
             userId={String(id)}
             notes={asArr(data.notes)}
+            canAdd={canEdit}
             onChanged={() => void load()}
           />
         )}
@@ -1895,10 +1903,12 @@ function RiskTab({
 function NotesTab({
   userId,
   notes,
+  canAdd,
   onChanged,
 }: {
   userId: string;
   notes: Array<Record<string, unknown>>;
+  canAdd: boolean;
   onChanged: () => void;
 }) {
   const toast = useToast();
@@ -1956,7 +1966,7 @@ function NotesTab({
         value={body}
         onChange={(e) => setBody(e.target.value)}
       />
-      <button type="button" className="btn sm" disabled={busy || body.trim().length < 2} onClick={() => void submit()}>
+      <button type="button" className="btn sm" disabled={!canAdd || busy || body.trim().length < 2} onClick={() => void submit()}>
         {busy ? 'Saving…' : 'Add note'}
       </button>
       <div style={{ marginTop: 16 }}>

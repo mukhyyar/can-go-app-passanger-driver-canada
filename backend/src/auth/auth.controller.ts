@@ -22,6 +22,7 @@ import { UserRole } from '@prisma/client';
 import { AuthService } from './auth.service';
 import {
   AdminTotpDisableDto,
+  AdminChangePasswordDto,
   AdminTotpEnableDto,
   ConsumeImpersonationDto,
   LoginDto,
@@ -272,6 +273,20 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   passwordResetConfirm(@Body() dto: PasswordResetConfirmDto) {
     return this.auth.confirmPasswordReset(dto);
+  }
+
+  @Post('admin/change-password')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  changeAdminPassword(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: AdminChangePasswordDto,
+  ) {
+    return this.auth.changeAdminPassword(
+      user.id,
+      dto.currentPassword,
+      dto.newPassword,
+    );
   }
 
   @Post('admin/2fa/setup')

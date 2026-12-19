@@ -10,6 +10,7 @@ export const PERMISSIONS = [
   'search.view',
   'users.view',
   'users.create',
+  'users.edit',
   'users.suspend',
   'users.reset_password',
   'users.impersonate',
@@ -95,6 +96,48 @@ export const ROLE_SEEDS: Array<{
     permissions: ALL,
   },
   {
+    slug: 'admin',
+    name: 'Admin',
+    description: 'Everything except managing the team and roles',
+    permissions: ALL.filter((p) => p !== 'roles.manage'),
+  },
+  {
+    slug: 'manager',
+    name: 'Manager',
+    description: 'Day-to-day operations with view-only finance',
+    permissions: [
+      ...PERMISSIONS.filter(
+        (p) =>
+          p.startsWith('analytics.') ||
+          p.startsWith('drivers.') ||
+          (p.startsWith('kyc.') &&
+            p !== 'kyc.override' &&
+            p !== 'kyc.document.delete'),
+      ),
+      'dashboard.view',
+      'search.view',
+      'users.view',
+      'users.create',
+      'users.edit',
+      'users.suspend',
+      'users.reset_password',
+      'users.archive',
+      'vehicles.view',
+      'rides.view',
+      'rides.cancel',
+      'offers.view',
+      'map.view',
+      'payments.view',
+      'finance.view',
+      'chat.view',
+      'cases.view',
+      'cases.manage',
+      'ratings.view',
+      'reports.export',
+      'audit.view',
+    ],
+  },
+  {
     slug: 'operations',
     name: 'Operations Admin',
     description: 'Live ops, rides, drivers, KYC view, cases',
@@ -110,6 +153,7 @@ export const ROLE_SEEDS: Array<{
       'search.view',
       'users.view',
       'users.create',
+      'users.edit',
       'users.suspend',
       'users.reset_password',
       'users.archive',
@@ -219,6 +263,7 @@ export const ROLE_SEEDS: Array<{
       'analytics.safety',
       'search.view',
       'users.view',
+      'users.edit',
       'users.impersonate',
       'users.reset_password',
       'drivers.view',

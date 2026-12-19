@@ -8,6 +8,8 @@ import type { AccessPayload } from './tokens.service';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
+  private readonly requireTwoFactor: boolean;
+
   constructor(
     config: ConfigService,
     private readonly prisma: PrismaService,
@@ -17,6 +19,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       ignoreExpiration: false,
       secretOrKey: config.get<string>('jwt.accessSecret') ?? 'change-me',
     });
+    this.requireTwoFactor =
+      config.get<boolean>('admin.requireTwoFactor') === true;
   }
 
   async validate(payload: AccessPayload) {
@@ -64,9 +68,20 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         ? ['*']
         : (user.adminRole?.permissions.map((p) => p.permission) ?? []);
 
+    const sessionRole = payload.role ?? user.role;
+    const adminSession =
+      !payload.imp &&
+      (sessionRole === UserRole.ADMIN || sessionRole === UserRole.SUPER_ADMIN);
+    // The database, not the token, says whether an admin is a Super Admin.
+    const role = adminSession ? user.role : sessionRole;
+
     return {
       id: user.id,
-      role: payload.role ?? user.role,
+      role,
+      accountSetupRequired:
+        adminSession &&
+        (user.mustChangePassword ||
+          (this.requireTwoFactor && !user.adminTotpEnabled)),
       sessionId: payload.sid,
       email: user.email,
       permissions,

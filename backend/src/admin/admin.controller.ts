@@ -13,6 +13,7 @@ import {
   StreamableFile,
   UseGuards,
   Optional,
+  UseInterceptors,
 } from '@nestjs/common';
 import { UserRole, SupportCaseStatus, SupportCaseType } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -26,6 +27,7 @@ import {
 } from '../auth/decorators/current-user.decorator';
 import { AdminOpsService } from './admin.service';
 import { AdminRbacService } from './rbac.service';
+import { MoneyRedactionInterceptor } from './money-redaction';
 import { TemporaryAccessService } from '../auth/temporary-access.service';
 import { DriverWalletService } from '../wallet/driver-wallet.service';
 import { CancellationPolicyService } from '../marketplace/cancellation-policy.service';
@@ -76,6 +78,7 @@ export class AdminOpsController {
   ) {}
 
   @Get('dashboard/kpis')
+  @UseInterceptors(MoneyRedactionInterceptor)
   @RequirePermission('dashboard.view')
   kpis(
     @Query('range') range?: string,
@@ -86,6 +89,7 @@ export class AdminOpsController {
   }
 
   @Get('dashboard/series')
+  @UseInterceptors(MoneyRedactionInterceptor)
   @RequirePermission('dashboard.view')
   series(
     @Query('metric') metric?: string,
@@ -157,7 +161,7 @@ export class AdminOpsController {
   }
 
   @Post('users')
-  @RequirePermission('users.view')
+  @RequirePermission('users.create')
   createUser(
     @CurrentUser() admin: AuthUser,
     @Body() dto: AdminCreateUserDto,
@@ -282,7 +286,7 @@ export class AdminOpsController {
   }
 
   @Post('users/:id/notes')
-  @RequirePermission('users.view')
+  @RequirePermission('users.edit')
   addUserNote(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
@@ -299,7 +303,7 @@ export class AdminOpsController {
   }
 
   @Post('users/:id/tags')
-  @RequirePermission('users.view')
+  @RequirePermission('users.edit')
   addUserTag(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
@@ -310,7 +314,7 @@ export class AdminOpsController {
   }
 
   @Delete('users/:id/tags/:tagId')
-  @RequirePermission('users.view')
+  @RequirePermission('users.edit')
   removeUserTag(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
@@ -1122,23 +1126,12 @@ export class AdminOpsController {
 
   @Put('roles/:id/permissions')
   @RequirePermission('roles.manage')
-  setPerms(@Param('id') id: string, @Body() dto: { permissions: string[] }) {
-    return this.rbac.setRolePermissions(id, dto.permissions);
-  }
-
-  @Get('admin-users')
-  @RequirePermission('roles.manage')
-  adminUsers() {
-    return this.rbac.listAdminUsers();
-  }
-
-  @Patch('admin-users/:id/role')
-  @RequirePermission('roles.manage')
-  assignRole(
+  setPerms(
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
-    @Body() dto: { adminRoleId: string | null },
+    @Body() dto: { permissions: string[] },
   ) {
-    return this.rbac.assignUserRole(id, dto.adminRoleId);
+    return this.rbac.setRolePermissions(user.id, id, dto.permissions ?? []);
   }
 
   @Get('reports/schema')

@@ -82,7 +82,7 @@ export function UsersWorkspace() {
   const abortRef = useRef<AbortController | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const canCreate = hasPermission(me?.permissions, 'users.create') || hasPermission(me?.permissions, 'users.view');
+  const canCreate = hasPermission(me?.permissions, 'users.create');
   const canSuspend = hasPermission(me?.permissions, 'users.suspend');
   const canResetPassword = hasPermission(me?.permissions, 'users.reset_password');
   const canImpersonate = hasPermission(me?.permissions, 'users.impersonate');

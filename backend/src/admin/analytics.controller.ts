@@ -8,6 +8,7 @@ import {
   Query,
   Res,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import type { Response } from 'express';
@@ -21,7 +22,9 @@ import {
   type AuthUser,
 } from '../auth/decorators/current-user.decorator';
 import { AdminAnalyticsService } from './analytics.service';
+import { MoneyRedactionInterceptor } from './money-redaction';
 
+@UseInterceptors(MoneyRedactionInterceptor)
 @Controller('admin/analytics')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
 @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)

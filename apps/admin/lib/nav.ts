@@ -168,7 +168,7 @@ export const NAV: NavGroup[] = [
       {
         label: 'Team & Roles',
         tabs: [
-          { href: '/admins', label: 'Admin Users', permission: 'roles.manage' },
+          { href: '/admins', label: 'Team', permission: 'roles.manage' },
           { href: '/roles', label: 'Roles & Permissions', permission: 'roles.manage' },
         ],
       },
@@ -245,4 +245,13 @@ export function activeTab(
     return query.length > 0 && query.every(([k, v]) => searchParams.get(k) === v);
   });
   return byQuery ?? onPath.find((t) => !t.href.includes('?'));
+}
+
+/** False when the page belongs to a menu entry this admin may not open. */
+export function canOpen(pathname: string, can: (permission: string) => boolean): boolean {
+  const item = activeItem(NAV, pathname);
+  if (!item) return true;
+  const onPath = item.tabs.filter((t) => pathOf(t.href) === pathname);
+  const tabs = onPath.length ? onPath : item.tabs;
+  return tabs.some((t) => !t.permission || can(t.permission));
 }
