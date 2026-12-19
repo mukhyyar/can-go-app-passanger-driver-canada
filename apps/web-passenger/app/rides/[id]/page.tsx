@@ -409,20 +409,29 @@ export default function RideDetailPage() {
                 pb?.enquiryDiscountAmount ??
                 o.priceSnapshot?.enquiryDiscountAmount ??
                 0;
+              const promo = pb?.promotion ?? 0;
+              // Next to another discount, the API nets the promo out of
+              // originalTotal (for the mobile app). Add it back to show it here.
+              const promoNetted = returnDisc > 0 || enquiryDisc > 0 ? promo : 0;
               const discountAmount =
-                pb?.discount ?? returnDisc + enquiryDisc;
+                (pb?.discount ?? returnDisc + enquiryDisc) + promoNetted;
               const originalTotal =
-                pb?.originalTotal ??
-                o.priceSnapshot?.originalPassengerTotal ??
-                (total != null && discountAmount > 0
-                  ? total + discountAmount
-                  : undefined);
+                pb?.originalTotal != null
+                  ? pb.originalTotal + promoNetted
+                  : (o.priceSnapshot?.originalPassengerTotal ??
+                    (total != null && discountAmount > 0
+                      ? total + discountAmount
+                      : undefined));
               const discountLabel =
-                returnDisc > 0 && enquiryDisc > 0
-                  ? '15% Return + 5% Enquiry Discount'
-                  : enquiryDisc > 0
-                    ? '5% Enquiry Discount'
-                    : '15% Return Ride Discount';
+                promo > 0
+                  ? promoNetted > 0
+                    ? 'Discounts including promo code'
+                    : 'Promo code discount'
+                  : returnDisc > 0 && enquiryDisc > 0
+                    ? '15% Return + 5% Enquiry Discount'
+                    : enquiryDisc > 0
+                      ? '5% Enquiry Discount'
+                      : '15% Return Ride Discount';
               const title =
                 p?.vehicleDisplayName ||
                 o.vehicle?.name ||

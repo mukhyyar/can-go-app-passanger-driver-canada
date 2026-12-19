@@ -96,9 +96,7 @@ export const NAV: NavGroup[] = [
     id: 'overview',
     label: 'Overview',
     items: [
-      { href: '/', label: 'Command Center', permission: 'dashboard.view' },
-      { href: '/live', label: 'Live Operations', permission: 'map.view' },
-      { href: '/analytics', label: 'Analytics', permission: 'analytics.view' },
+      { href: '/', label: 'Dashboard', permission: 'dashboard.view' },
     ],
   },
   {

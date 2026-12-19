@@ -1,3 +1,5 @@
+import { frozenPromoDiscount } from './promo.util';
+import { frozenCommission } from './commission.util';
 import {
   BadRequestException,
   Inject,
@@ -773,15 +775,25 @@ export class RideLifecycleService {
           const enquiryDiscountAmount =
             Math.round(ridePrice * (ENQUIRY_DISCOUNT_PCT / 100) * 100) / 100;
           const totalDiscount =
-            Math.round((returnDiscountAmount + enquiryDiscountAmount) * 100) /
-            100;
+            Math.round(
+              (returnDiscountAmount +
+                enquiryDiscountAmount +
+                frozenPromoDiscount(oSnap)) *
+                100,
+            ) / 100;
           const passengerTotal =
             Math.round(
               Math.max(0, originalPassengerTotal - totalDiscount) * 100,
             ) / 100;
           const canRideGrossRevenue =
-            Math.round(Math.max(0, platformFee * 2 - totalDiscount) * 100) /
-            100;
+            Math.round(
+              Math.max(
+                0,
+                platformFee +
+                  frozenCommission(oSnap, ridePrice) -
+                  totalDiscount,
+              ) * 100,
+            ) / 100;
 
           await this.prisma.offer.update({
             where: { id: o.id },

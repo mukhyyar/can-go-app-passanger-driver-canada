@@ -68,6 +68,17 @@ export type Insight = {
 
 type StatusRow = { status: RideStatus; _count: { _all: number } };
 
+/** Cards whose sparkline series matches the metric itself. */
+const TRENDED_KPIS = new Set([
+  'grossBookings',
+  'gmv',
+  'netRevenue',
+  'net',
+  'completed',
+  'requests',
+  'driver',
+]);
+
 @Injectable()
 export class AdminAnalyticsService implements OnModuleDestroy {
   private readonly logger = new Logger(AdminAnalyticsService.name);
@@ -371,7 +382,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             prev ? prev.completed : null,
             spark('completed'),
             'count',
-            'completionRate',
+            '',
             'rides:completed',
           ),
           this.kpi(
@@ -381,7 +392,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             prev ? prev.requests : null,
             spark('rides'),
             'count',
-            'completionRate',
+            '',
             'rides',
           ),
           this.kpi(
@@ -411,7 +422,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             prev ? prev.commission : null,
             spark('net'),
             'currency',
-            'netRevenue',
+            '',
             'revenue',
           ),
           this.kpi(
@@ -421,8 +432,8 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             prev ? prev.refunds : null,
             spark('net'),
             'currency',
-            'netRevenue',
-            'payments',
+            '',
+            'refunds',
           ),
         ]
       : [
@@ -433,7 +444,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             prev ? prev.completed : null,
             spark('completed'),
             'count',
-            'completionRate',
+            '',
             'rides:completed',
           ),
           this.kpi(
@@ -443,7 +454,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
             prev ? prev.requests : null,
             spark('rides'),
             'count',
-            'completionRate',
+            '',
             'rides',
           ),
         ];
@@ -454,7 +465,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'Total Passengers',
         cur.totalPassengers,
         prev ? prev.totalPassengers : null,
-        spark('rides'),
+        [],
         'count',
         '',
         'passengers',
@@ -464,7 +475,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'New Passengers',
         cur.newPassengers,
         prev ? prev.newPassengers : null,
-        spark('rides'),
+        [],
         'count',
         '',
         'passengers',
@@ -474,7 +485,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'Active Passengers',
         cur.activePassengers,
         prev ? prev.activePassengers : null,
-        spark('rides'),
+        [],
         'count',
         '',
         'passengers',
@@ -484,7 +495,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'Returning Passengers',
         cur.returningPassengers,
         prev ? prev.returningPassengers : null,
-        spark('rides'),
+        [],
         'count',
         'repeatRideRate',
         'passengers',
@@ -494,7 +505,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'Total Drivers',
         cur.totalDrivers,
         prev ? prev.totalDrivers : null,
-        spark('rides'),
+        [],
         'count',
         '',
         'drivers',
@@ -504,7 +515,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'Active Drivers',
         cur.activeDrivers,
         prev ? prev.activeDrivers : null,
-        spark('rides'),
+        [],
         'count',
         '',
         'drivers',
@@ -514,7 +525,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'New Drivers',
         cur.newDrivers,
         prev ? prev.newDrivers : null,
-        spark('rides'),
+        [],
         'count',
         '',
         'drivers',
@@ -537,7 +548,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'Acceptance Rate',
         cur.acceptanceRate,
         prev ? prev.acceptanceRate : null,
-        spark('rides'),
+        [],
         'percent',
         'acceptanceRate',
         'drivers',
@@ -547,7 +558,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'Driver Cancellation Rate',
         cur.driverCancelRate,
         prev ? prev.driverCancelRate : null,
-        spark('rides'),
+        [],
         'percent',
         'driverCancellationRate',
         'cancellations',
@@ -557,7 +568,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'Passenger Cancellation Rate',
         cur.paxCancelRate,
         prev ? prev.paxCancelRate : null,
-        spark('rides'),
+        [],
         'percent',
         'passengerCancellationRate',
         'cancellations',
@@ -567,7 +578,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'Average ETA',
         cur.avgEtaMin,
         prev ? prev.avgEtaMin : null,
-        spark('rides'),
+        [],
         'duration',
         '',
         'operations',
@@ -577,7 +588,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'Average Pickup Time',
         cur.avgPickupMin,
         prev ? prev.avgPickupMin : null,
-        spark('rides'),
+        [],
         'duration',
         '',
         'operations',
@@ -587,7 +598,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'Average Trip Duration',
         cur.avgDurationMin,
         prev ? prev.avgDurationMin : null,
-        spark('rides'),
+        [],
         'duration',
         '',
         'rides',
@@ -597,7 +608,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         'Average Trip Distance',
         cur.avgDistanceKm,
         prev ? prev.avgDistanceKm : null,
-        spark('rides'),
+        [],
         'distance',
         '',
         'rides',
@@ -662,7 +673,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       value,
       previous,
       changePct: previous === null ? null : changePct(value, previous),
-      sparkline: sparkline.slice(-14),
+      sparkline: TRENDED_KPIS.has(key) ? sparkline.slice(-14) : [],
       unit,
       definition: METRIC_DEFINITIONS[defKey] ?? '',
       drill,
@@ -694,6 +705,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       activeDrv,
       returning,
       timing,
+      reach,
     ] = await Promise.all([
       this.prisma.ride.groupBy({
         by: ['status'],
@@ -759,6 +771,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       }),
       this.returningPassengers(start, end),
       this.timingAverages(q, start, end),
+      this.funnelReach(where),
     ]);
 
     const byStatus = this.statusMap(statusGroups);
@@ -776,8 +789,8 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     );
     const gmv = asNum(gmvAgg._sum.amount);
     const refunds = asNum(refundAgg._sum.amount);
-    const commission = snap.platformFee;
-    const netRevenue = round2(commission - refunds);
+    const commission = snap.commission;
+    const netRevenue = round2(snap.revenue - refunds);
     const searching =
       (byStatus[RideStatus.WAITING_FOR_OFFERS] ?? 0) +
       (byStatus[RideStatus.OFFER_SELECTION] ?? 0);
@@ -793,6 +806,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
 
     return {
       requests,
+      validRequests: valid,
       completed,
       cancelled,
       unfulfilled,
@@ -834,6 +848,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       avgDurationMin: snap.avgDuration,
       avgDistanceKm: snap.avgDistance,
       byStatus,
+      reach,
     };
   }
 
@@ -882,7 +897,8 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     const rows = await this.prisma.$queryRaw<
       Array<{
         gross_fare: number | null;
-        platform_fee: number | null;
+        revenue: number | null;
+        commission: number | null;
         tax: number | null;
         driver_earning: number | null;
         discount: number | null;
@@ -900,14 +916,27 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           (r."priceSnapshot"->>'guidanceAmount')::numeric,
           0
         )), 0) AS gross_fare,
-        COALESCE(SUM(COALESCE((r."priceSnapshot"->>'platformFee')::numeric, 0)), 0) AS platform_fee,
+        COALESCE(SUM(COALESCE(
+          (r."priceSnapshot"->>'canRideGrossRevenue')::numeric,
+          COALESCE((r."priceSnapshot"->>'platformFee')::numeric, 0)
+            + COALESCE((r."priceSnapshot"->>'driverCommission')::numeric, 0)
+        )), 0) AS revenue,
+        COALESCE(SUM(COALESCE(
+          (r."priceSnapshot"->>'driverCommission')::numeric,
+          (r."priceSnapshot"->>'platformFee')::numeric,
+          0
+        )), 0) AS commission,
         COALESCE(SUM(COALESCE(
           (r."priceSnapshot"->>'taxAmount')::numeric,
           (r."priceSnapshot"->>'tax')::numeric,
           0
         )), 0) AS tax,
         COALESCE(SUM(COALESCE((r."priceSnapshot"->>'driverEarning')::numeric, 0)), 0) AS driver_earning,
-        COALESCE(SUM(COALESCE((r."priceSnapshot"->>'promoDiscount')::numeric, 0)), 0) AS discount,
+        COALESCE(SUM(
+          COALESCE((r."priceSnapshot"->>'promoDiscount')::numeric, 0)
+            + COALESCE((r."priceSnapshot"->>'returnDiscountAmount')::numeric, 0)
+            + COALESCE((r."priceSnapshot"->>'enquiryDiscountAmount')::numeric, 0)
+        ), 0) AS discount,
         COALESCE(SUM(COALESCE((r."priceSnapshot"->>'tip')::numeric, (r."priceSnapshot"->>'tips')::numeric, 0)), 0) AS tips,
         COALESCE(SUM(COALESCE((r."priceSnapshot"->>'surge')::numeric, (r."priceSnapshot"->>'surgeAmount')::numeric, 0)), 0) AS surge,
         COALESCE(SUM(COALESCE((r."priceSnapshot"->>'bookingFee')::numeric, 0)), 0) AS booking_fee,
@@ -921,7 +950,8 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     const r = rows[0] ?? {};
     return {
       grossFare: asNum(r.gross_fare),
-      platformFee: asNum(r.platform_fee),
+      revenue: asNum(r.revenue),
+      commission: asNum(r.commission),
       tax: asNum(r.tax),
       driverEarning: asNum(r.driver_earning),
       discount: asNum(r.discount),
@@ -985,6 +1015,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         completed: number;
         gmv: number;
         net: number;
+        driver: number;
       }>
     >`
       SELECT
@@ -992,7 +1023,12 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         COUNT(*)::int AS rides,
         COUNT(*) FILTER (WHERE r."status" = 'COMPLETED')::int AS completed,
         COALESCE(SUM(COALESCE(p.paid_amount, 0)), 0) AS gmv,
-        COALESCE(SUM(COALESCE((r."priceSnapshot"->>'platformFee')::numeric, 0)) FILTER (WHERE r."status" = 'COMPLETED'), 0) AS net
+        COALESCE(SUM(COALESCE(
+          (r."priceSnapshot"->>'canRideGrossRevenue')::numeric,
+          COALESCE((r."priceSnapshot"->>'platformFee')::numeric, 0)
+            + COALESCE((r."priceSnapshot"->>'driverCommission')::numeric, 0)
+        )) FILTER (WHERE r."status" = 'COMPLETED'), 0) AS net,
+        COALESCE(SUM(COALESCE((r."priceSnapshot"->>'driverEarning')::numeric, 0)) FILTER (WHERE r."status" = 'COMPLETED'), 0) AS driver
       FROM "Ride" r
       LEFT JOIN (
         SELECT "rideId", SUM(amount) AS paid_amount
@@ -1019,6 +1055,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           completed: Number(r.completed),
           gmv: round2(asNum(r.gmv)),
           net: round2(asNum(r.net)),
+          driver: round2(asNum(r.driver)),
         },
       ]),
     );
@@ -1028,6 +1065,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       completed: map.get(date)?.completed ?? 0,
       gmv: map.get(date)?.gmv ?? 0,
       net: map.get(date)?.net ?? 0,
+      driver: map.get(date)?.driver ?? 0,
     }));
   }
 
@@ -1049,29 +1087,62 @@ export class AdminAnalyticsService implements OnModuleDestroy {
   private funnelFromCounts(
     cur: Awaited<ReturnType<AdminAnalyticsService['periodStats']>>,
   ) {
-    const requested = cur.requests;
-    const search = Math.max(
-      cur.searching,
-      cur.assigned + cur.arrived + cur.started + cur.completed,
-    );
-    const accepted = Math.max(
-      cur.assigned + cur.arrived + cur.started + cur.completed,
-      cur.acceptedOffers,
-    );
-    const arrived = Math.max(
-      cur.arrived + cur.started + cur.completed,
-      cur.arrived,
-    );
-    const started = Math.max(cur.started + cur.completed, cur.started);
     const steps: FunnelStep[] = [
-      { key: 'requested', label: 'Ride Requested', value: requested },
-      { key: 'search', label: 'Driver Search', value: search || requested },
-      { key: 'accepted', label: 'Driver Accepted', value: accepted },
-      { key: 'arrived', label: 'Driver Arrived', value: arrived },
-      { key: 'started', label: 'Trip Started', value: started },
+      { key: 'requested', label: 'Ride Requested', value: cur.requests },
+      { key: 'search', label: 'Driver Search', value: cur.reach.search },
+      { key: 'accepted', label: 'Driver Accepted', value: cur.reach.accepted },
+      { key: 'arrived', label: 'Driver Arrived', value: cur.reach.arrived },
+      { key: 'started', label: 'Trip Started', value: cur.reach.started },
       { key: 'completed', label: 'Trip Completed', value: cur.completed },
     ];
     return { steps, edges: funnelEdges(steps) };
+  }
+
+  /** How many rides got at least as far as each funnel step. */
+  private async funnelReach(where: Prisma.RideWhereInput) {
+    const reached = (statuses: RideStatus[]): Prisma.RideWhereInput => ({
+      OR: [
+        { status: { in: [...statuses, RideStatus.COMPLETED] } },
+        { events: { some: { toStatus: { in: statuses } } } },
+      ],
+    });
+    const started: RideStatus[] = [
+      RideStatus.TRIP_STARTED,
+      RideStatus.IN_PROGRESS,
+    ];
+    const arrived: RideStatus[] = [RideStatus.DRIVER_ARRIVED, ...started];
+    const accepted: Prisma.RideWhereInput = {
+      OR: [
+        { selectedOfferId: { not: null } },
+        { status: RideStatus.COMPLETED },
+      ],
+    };
+    const searched: Prisma.RideWhereInput = {
+      OR: [
+        accepted,
+        { offers: { some: {} } },
+        {
+          status: {
+            in: [RideStatus.WAITING_FOR_OFFERS, RideStatus.OFFER_SELECTION],
+          },
+        },
+      ],
+    };
+    // AND keeps the filters' own OR (city/zone) intact.
+    const count = (...and: Prisma.RideWhereInput[]) =>
+      this.prisma.ride.count({ where: { AND: [where, ...and] } });
+    const [search, acceptedN, arrivedN, startedN] = await Promise.all([
+      count(searched),
+      count(accepted),
+      count(accepted, reached(arrived)),
+      count(accepted, reached(arrived), reached(started)),
+    ]);
+    return {
+      search,
+      accepted: acceptedN,
+      arrived: arrivedN,
+      started: startedN,
+    };
   }
 
   async liveNow(q?: AnalyticsQuery) {
@@ -1139,7 +1210,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       }),
     ]);
     const available = Math.max(0, online - onTrip);
-    const ratio = demandSupplyRatio(unmatched + searching, available || online);
+    const ratio = demandSupplyRatio(unmatched, available || online);
     return {
       onlineDrivers: online,
       availableDrivers: available,
@@ -1279,6 +1350,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       byHour,
       byStatus,
       byVehicle,
+      byService,
       byZone,
       byDistance,
       byDuration,
@@ -1295,6 +1367,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         _count: { _all: true },
       }),
       this.countByVehicle(q, resolved),
+      this.countByService(q, resolved),
       this.zoneTable(q, resolved),
       this.bucketNumeric(q, resolved, 'distanceKm', [2, 5, 10, 20, 40]),
       this.bucketNumeric(q, resolved, 'durationMin', [10, 20, 40, 60, 90]),
@@ -1398,6 +1471,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         value: s._count._all,
       })),
       byVehicle,
+      byService,
       byZone,
       byDistance,
       byDuration,
@@ -1439,6 +1513,17 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         AND ${extra}
       GROUP BY 1 ORDER BY value DESC
       LIMIT 12
+    `;
+  }
+
+  private async countByService(q: AnalyticsQuery, resolved: ResolvedRange) {
+    const extra = rideFilterSql(q);
+    return this.prisma.$queryRaw<Array<{ label: string; value: number }>>`
+      SELECT r."serviceType" AS label, COUNT(*)::int AS value
+      FROM "Ride" r
+      WHERE r."createdAt" >= ${resolved.current.start} AND r."createdAt" < ${resolved.current.end}
+        AND ${extra}
+      GROUP BY 1 ORDER BY value DESC
     `;
   }
 
@@ -1531,7 +1616,11 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       this.dailySeries(q, resolved),
     ]);
     const breakdown = [
-      { key: 'grossFare', label: 'Gross Fare', value: cur.grossFare },
+      {
+        key: 'grossFare',
+        label: 'Gross Fare',
+        value: round2(cur.grossFare + cur.discounts),
+      },
       { key: 'bookingFee', label: 'Booking Fee', value: cur.bookingFee },
       { key: 'surge', label: 'Surge', value: cur.surge },
       { key: 'tips', label: 'Tips', value: cur.tips },
@@ -1561,7 +1650,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       stacked: series.map((s) => ({
         date: s.date,
         commission: s.net,
-        driver: Math.max(0, s.gmv - s.net),
+        driver: s.driver,
         refunds: 0,
       })),
       breakdown,
@@ -1601,7 +1690,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           'Driver Earnings',
           cur.driverEarnings,
           prev ? prev.driverEarnings : null,
-          series.map((s) => s.gmv),
+          series.map((s) => s.driver),
           'currency',
           '',
           'drivers',
@@ -1634,7 +1723,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
           series.map((s) => s.net),
           'currency',
           '',
-          'payments',
+          'refunds',
         ),
         this.kpi(
           'tips',
@@ -2314,12 +2403,9 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       empty: cur.cancelled === 0,
       range: this.rangeMeta(resolved, q),
       lastUpdated: new Date().toISOString(),
-      rate: cur.driverCancelRate + cur.paxCancelRate,
+      rate: cancellationRate(cur.cancelled, cur.validRequests),
       kpis: {
-        cancellationRate: cancellationRate(
-          cur.cancelled,
-          Math.max(1, cur.requests),
-        ),
+        cancellationRate: cancellationRate(cur.cancelled, cur.validRequests),
         passenger: cur.paxCancelRate,
         driver: cur.driverCancelRate,
       },
@@ -2424,6 +2510,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         }),
         this.prisma.refund.aggregate({
           where: {
+            status: 'succeeded',
             createdAt: {
               gte: resolved.current.start,
               lt: resolved.current.end,
@@ -2441,7 +2528,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         this.dailySeries(q, resolved),
       ]);
     const cashLike = await this.prisma.payment.count({
-      where: { ...where, provider: { in: ['cash', 'CASH', 'dev'] } },
+      where: { ...where, provider: { in: ['cash', 'CASH'] } },
     });
     return {
       demo: false,
@@ -2845,6 +2932,15 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     const where = {
       createdAt: { gte: resolved.current.start, lt: resolved.current.end },
     };
+    const average = (role: UserRole) =>
+      this.prisma.rating.aggregate({
+        where: { ...where, toUser: { role } },
+        _avg: { stars: true },
+      });
+    const [driverAvg, passengerAvg] = await Promise.all([
+      average(UserRole.DRIVER),
+      average(UserRole.PASSENGER),
+    ]);
     const [agg, dist, complaints, lowest, trend] = await Promise.all([
       this.prisma.rating.aggregate({
         where,
@@ -2862,15 +2958,15 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     ]);
     const five = dist.find((d) => d.stars === 5)?.value ?? 0;
     const one = dist.find((d) => d.stars === 1)?.value ?? 0;
-    const n = agg._count._all || 1;
+    const n = dist.reduce((sum, d) => sum + d.value, 0) || 1;
     return {
       demo: false,
       empty: agg._count._all === 0,
       range: this.rangeMeta(resolved, q),
       lastUpdated: new Date().toISOString(),
       kpis: {
-        avgDriverRating: round1(asNum(agg._avg.stars)),
-        avgPassengerRating: round1(asNum(agg._avg.stars)),
+        avgDriverRating: round1(asNum(driverAvg._avg.stars)),
+        avgPassengerRating: round1(asNum(passengerAvg._avg.stars)),
         fiveStarPct: pct(five, n),
         oneStarPct: pct(one, n),
         complaints,
@@ -2967,7 +3063,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         where: { type: 'SAFETY', createdAt: { gte: start, lt: end } },
       }),
       this.prisma.supportCase.count({
-        where: { createdAt: { gte: start, lt: end } },
+        where: { createdAt: { gte: start, lt: end }, rideId: { not: null } },
       }),
       this.prisma.supportCase.count({
         where: {
@@ -3047,6 +3143,11 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       metric.includes('missed')
     ) {
       where = { ...where, status: { in: UNFULFILLED } };
+    } else if (metric === 'refunds') {
+      where = {
+        ...where,
+        payments: { some: { refunds: { some: { status: 'succeeded' } } } },
+      };
     } else if (metric.includes('failed')) {
       where = { ...where, status: { in: [RideStatus.PAYMENT_FAILED] } };
     }
@@ -3210,21 +3311,27 @@ export class AdminAnalyticsService implements OnModuleDestroy {
               : dim === 'rideStatus'
                 ? Prisma.sql`r."status"::text`
                 : dim === 'driver'
-                  ? Prisma.sql`COALESCE(r."assignedDriverId", 'unassigned')`
+                  ? Prisma.sql`COALESCE((SELECT d."fullName" FROM "DriverProfile" d WHERE d.id = r."assignedDriverId"), 'Unassigned')`
                   : dim === 'passenger'
-                    ? Prisma.sql`r."passengerId"`
+                    ? Prisma.sql`COALESCE((SELECT pp."fullName" FROM "PassengerProfile" pp WHERE pp.id = r."passengerId"), 'Unknown')`
                     : Prisma.sql`to_char(date_trunc('day', r."createdAt" AT TIME ZONE ${tz}), 'YYYY-MM-DD')`;
+    const groupId =
+      dim === 'driver'
+        ? Prisma.sql`r."assignedDriverId"`
+        : dim === 'passenger'
+          ? Prisma.sql`r."passengerId"`
+          : Prisma.sql`NULL::text`;
     const rows = await this.prisma.$queryRaw<
       Array<{ dim: string; rides: number; revenue: number; cancelled: number }>
     >`
-      SELECT ${selectDim} AS dim,
+      SELECT ${selectDim} AS dim, ${groupId} AS group_id,
         COUNT(*)::int AS rides,
         COALESCE(SUM(COALESCE((r."priceSnapshot"->>'passengerTotal')::numeric, 0)) FILTER (WHERE r."status" = 'COMPLETED'), 0) AS revenue,
         COUNT(*) FILTER (WHERE r."status" IN ('PASSENGER_CANCELLED','DRIVER_CANCELLED','ADMIN_CANCELLED'))::int AS cancelled
       FROM "Ride" r
       WHERE r."createdAt" >= ${resolved.current.start} AND r."createdAt" < ${resolved.current.end}
         AND ${extra}
-      GROUP BY 1
+      GROUP BY 1, 2
       ORDER BY rides DESC
       LIMIT 50
     `;

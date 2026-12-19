@@ -1,3 +1,5 @@
+import { promoDiscountFor } from './promo.util';
+import { commissionRate } from './commission.util';
 import {
   BadRequestException,
   Inject,
@@ -46,6 +48,7 @@ export type PriceSnapshot = {
   enquiryDiscountActivatedAt?: string;
   enquiryDiscountExpiresAt?: string;
   originalPassengerTotal?: number;
+  promoDiscount?: number;
   subtotal?: number;
   taxAmount?: number;
   platformFee?: number;
@@ -352,9 +355,8 @@ export class PricingService implements OnModuleInit {
           platformCommissionPct: 20,
           taxPct: 0,
         },
-        update: {
-          platformCommissionPct: 20,
-        },
+        // Never overwrite admin edits on restart.
+        update: {},
       });
     }
   }
@@ -396,6 +398,12 @@ export class PricingService implements OnModuleInit {
         update: {},
       });
     }
+
+    // Seed only an empty table, so categories deleted in admin stay deleted.
+    const existingCategories = await this.prisma.catalogItem.count({
+      where: { serviceType: 'VEHICLE_CATEGORY' },
+    });
+    if (existingCategories > 0) return;
 
     for (const vc of DEFAULT_VEHICLE_CATEGORIES) {
       const catalogSlug = `vc-${vc.slug}`;
@@ -670,7 +678,9 @@ export class PricingService implements OnModuleInit {
 
     const ridePrice = driverBid;
     const platformFee = round2(ridePrice * 0.2);
-    const driverCommission = round2(ridePrice * 0.2);
+    const driverCommission = round2(
+      ridePrice * commissionRate(guidance.platformCommissionPct),
+    );
     const taxAmount = round2(ridePrice * (guidance.taxPct / 100));
     const originalPassengerTotal = round2(ridePrice + platformFee + taxAmount);
 
@@ -692,9 +702,13 @@ export class PricingService implements OnModuleInit {
         ? round2(ridePrice * (enquiryDiscountPct / 100))
         : 0;
 
-    const totalDiscountAmount = round2(
-      returnDiscountAmount + enquiryDiscountAmount,
+    const autoDiscounts = round2(returnDiscountAmount + enquiryDiscountAmount);
+    const promoDiscount = promoDiscountFor(
+      (guidance as { promo?: unknown }).promo,
+      ridePrice,
+      autoDiscounts,
     );
+    const totalDiscountAmount = round2(autoDiscounts + promoDiscount);
     const passengerTotal = round2(
       Math.max(0, originalPassengerTotal - totalDiscountAmount),
     );
@@ -719,6 +733,7 @@ export class PricingService implements OnModuleInit {
       returnDiscountAmount,
       enquiryDiscountPct,
       enquiryDiscountAmount,
+      promoDiscount,
       originalPassengerTotal,
       subtotal: ridePrice,
       taxAmount,

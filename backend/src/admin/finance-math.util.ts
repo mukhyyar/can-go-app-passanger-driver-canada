@@ -1,3 +1,4 @@
+import { frozenPromoDiscount } from '../marketplace/promo.util';
 import { asNum } from './admin.util';
 
 export type RideFinancialLike = {
@@ -151,7 +152,9 @@ export function resolveRideEconomics(input: {
   const enquiryDisc = round2(
     Math.max(0, nullableNum(snap, 'enquiryDiscountAmount') ?? 0),
   );
-  const discounts = round2(returnDisc + enquiryDisc);
+  const discounts = round2(
+    returnDisc + enquiryDisc + frozenPromoDiscount(snap),
+  );
 
   const rawBid = nullableNum(snap, 'bidAmount');
   const rawSub = nullableNum(snap, 'subtotal');

@@ -1,3 +1,8 @@
+import { frozenPromoDiscount } from './promo.util';
+import {
+  commissionRate as frozenRate,
+  frozenCommission,
+} from './commission.util';
 import {
   BadRequestException,
   ForbiddenException,
@@ -197,28 +202,11 @@ export class MarketplaceService {
       };
     }
     if (promo) {
-      const guidance = snapshot.guidanceAmount;
-      let discount = 0;
-      if (promo.percentOff != null) {
-        discount = Math.round(guidance * (promo.percentOff / 100) * 100) / 100;
-      } else if (promo.amountOff != null) {
-        discount = promo.amountOff;
-      }
-      discount = Math.min(discount, guidance);
-      const guidanceAfter = Math.max(
-        quote.minFare,
-        Math.round((guidance - discount) * 100) / 100,
-      );
-      const minMul = quote.minBid / Math.max(quote.guidanceAmount, 0.01);
-      const maxMul = quote.maxBid / Math.max(quote.guidanceAmount, 0.01);
+      // Terms only; the discount is taken off each offer's passenger total.
       snapshot = {
         ...snapshot,
-        guidanceAmount: guidanceAfter,
-        minBid: round2(guidanceAfter * minMul),
-        maxBid: round2(guidanceAfter * maxMul),
         promo: {
           code: promo.code,
-          discount,
           percentOff: promo.percentOff,
           amountOff: promo.amountOff,
         },
@@ -4740,7 +4728,11 @@ export class MarketplaceService {
         : parseFloat(String(rawEnquiryDiscount) || '0');
 
     const totalDiscountAmount = parseFloat(
-      (returnDiscountAmount + enquiryDiscountAmount).toFixed(2),
+      (
+        returnDiscountAmount +
+        enquiryDiscountAmount +
+        frozenPromoDiscount(snap)
+      ).toFixed(2),
     );
 
     const expectedTotal = parseFloat(
@@ -4761,9 +4753,15 @@ export class MarketplaceService {
           ? parsedRawTotal
           : expectedTotal;
 
-    // CAN-RIDE Driver Commission standard is 20%
-    const commissionRate = 0.2;
-    const driverCommission = parseFloat((rideFare * commissionRate).toFixed(2));
+    const driverCommission = frozenCommission(snap, rideFare);
+    // Prefer the rule's exact rate; deriving it from rounded cents reads as 15.01%.
+    const ruleRate = frozenRate(snap.platformCommissionPct);
+    const commissionRate =
+      Math.abs(rideFare * ruleRate - driverCommission) < 0.01
+        ? ruleRate
+        : rideFare > 0
+          ? Number((driverCommission / rideFare).toFixed(4))
+          : 0;
     const rawDriverEarning =
       snap.driverEarning ?? rideFare - driverCommission + tipAmount;
     const driverNetEarning =
@@ -4812,6 +4810,7 @@ export class MarketplaceService {
         marketplaceFee: new Prisma.Decimal(marketplaceFee),
         passengerTotalCharged: new Prisma.Decimal(passengerTotalCharged),
         driverCommission: new Prisma.Decimal(driverCommission),
+        driverCommissionRate: new Prisma.Decimal(commissionRate),
         driverNetEarning: new Prisma.Decimal(driverNetEarning),
         taxes: new Prisma.Decimal(taxes),
         tipAmount: new Prisma.Decimal(tipAmount),
@@ -5385,6 +5384,7 @@ export class MarketplaceService {
             driverEarning: snap.driverEarning,
             passengerTotal: snap.passengerTotal,
             originalPassengerTotal: snap.originalPassengerTotal,
+            promoDiscount: snap.promoDiscount,
             returnDiscountPct: snap.returnDiscountPct,
             returnDiscountAmount: snap.returnDiscountAmount,
             discountedReturnPrice: snap.discountedReturnPrice,
@@ -5478,6 +5478,9 @@ export class MarketplaceService {
           ? round2(returnPrice * 0.15)
           : 0;
 
+    const promoDiscount = frozenPromoDiscount(rawSnap);
+    const commission = frozenCommission(rawSnap, ridePrice);
+
     // 1. Eligible right now (unconfirmed enquiry with <= 12h remaining before expiry)
     //    OR already finalized during the eligible window (appliedAtBooking === true)
     const shouldApplyDiscount =
@@ -5490,7 +5493,7 @@ export class MarketplaceService {
         ridePrice * (enquiryDiscountPct / 100),
       );
       const totalDiscount = round2(
-        returnDiscountAmount + enquiryDiscountAmount,
+        returnDiscountAmount + enquiryDiscountAmount + promoDiscount,
       );
       return {
         ...rawSnap,
@@ -5501,7 +5504,7 @@ export class MarketplaceService {
           Math.max(0, originalPassengerTotal - totalDiscount),
         ),
         canRideGrossRevenue: round2(
-          Math.max(0, platformFee * 2 - totalDiscount),
+          Math.max(0, platformFee + commission - totalDiscount),
         ),
       };
     }
@@ -5518,10 +5521,16 @@ export class MarketplaceService {
         enquiryDiscountPct: 0,
         enquiryDiscountAmount: 0,
         passengerTotal: round2(
-          Math.max(0, originalPassengerTotal - returnDiscountAmount),
+          Math.max(
+            0,
+            originalPassengerTotal - returnDiscountAmount - promoDiscount,
+          ),
         ),
         canRideGrossRevenue: round2(
-          Math.max(0, platformFee * 2 - returnDiscountAmount),
+          Math.max(
+            0,
+            platformFee + commission - returnDiscountAmount - promoDiscount,
+          ),
         ),
       };
     }

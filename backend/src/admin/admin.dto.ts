@@ -17,6 +17,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { MAX_COMMISSION_PCT } from '../marketplace/commission.util';
 import { UserRole, DriverApprovalStatus } from '@prisma/client';
 
 export class ImpersonateDto {
@@ -210,55 +211,71 @@ export class RefundDto {
 
 export class FareRuleDto {
   @IsString()
+  @IsIn(['RIDE', 'PER_HOUR', 'DELIVERY', 'CAR_RENTAL', 'EXPERIENCES'])
   serviceType!: string;
 
   @IsOptional()
   @IsString()
+  @Matches(/^(\*|[a-z0-9_]+)$/)
   vehicleClass?: string;
 
   @IsOptional()
   @IsString()
+  @Matches(/^[A-Z]{3}$/)
   currency?: string;
 
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   baseFare!: number;
 
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   perKm!: number;
 
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   perMinute!: number;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   perHour?: number;
 
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   minFare!: number;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0.1)
+  @Max(10)
   minBidMultiplier?: number;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0.1)
+  @Max(10)
   maxBidMultiplier?: number;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
+  @Max(MAX_COMMISSION_PCT)
   platformCommissionPct?: number;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
+  @Max(30)
   taxPct?: number;
 
   @IsOptional()

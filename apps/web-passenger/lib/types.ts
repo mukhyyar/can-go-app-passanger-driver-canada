@@ -77,6 +77,7 @@ export type OfferPresentation = {
     enquiryDiscountAmount?: number;
     originalTotal?: number;
     discount?: number;
+    promotion?: number;
     platformFee?: number;
     marketplaceFee?: number;
     taxes?: number;

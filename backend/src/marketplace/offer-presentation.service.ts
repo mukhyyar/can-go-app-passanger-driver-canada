@@ -1,3 +1,5 @@
+import { frozenPromoDiscount } from './promo.util';
+import { frozenCommission } from './commission.util';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import {
   DocumentLifecycleStatus,
@@ -180,13 +182,17 @@ export class OfferPresentationService {
         : round2(ridePrice * (enquiryDiscountPct / 100))
       : 0;
 
-    const totalDiscountAmount = round2(
-      returnDiscountAmount + enquiryDiscountAmount,
-    );
+    const autoDiscounts = round2(returnDiscountAmount + enquiryDiscountAmount);
+    const promoDiscount = frozenPromoDiscount(snap);
+    const totalDiscountAmount = round2(autoDiscounts + promoDiscount);
     const total = round2(Math.max(0, originalTotal - totalDiscountAmount));
-    const driverEarning = round2(ridePrice - platformFee);
+    // The released passenger app subtracts only return + enquiry when either is
+    // present, so a promo alongside them must already be out of originalTotal.
+    const promoInOriginal = autoDiscounts > 0 ? promoDiscount : 0;
+    const driverCommission = frozenCommission(snap, ridePrice);
+    const driverEarning = round2(ridePrice - driverCommission);
     const canRideGrossRevenue = round2(
-      Math.max(0, platformFee * 2 - totalDiscountAmount),
+      Math.max(0, platformFee + driverCommission - totalDiscountAmount),
     );
     return {
       ridePrice,
@@ -197,7 +203,7 @@ export class OfferPresentationService {
       returnDiscountAmount,
       enquiryDiscountPct,
       enquiryDiscountAmount,
-      originalTotal,
+      originalTotal: round2(originalTotal - promoInOriginal),
       driverEarning,
       platformFee,
       marketplaceFee: platformFee,
@@ -205,8 +211,8 @@ export class OfferPresentationService {
       taxes,
       tolls: 0,
       waitingTime: 0,
-      discount: totalDiscountAmount,
-      promotion: 0,
+      discount: round2(totalDiscountAmount - promoInOriginal),
+      promotion: promoDiscount,
       total,
       currency: snap.currency,
       includesNote: 'Includes all taxes and fees',

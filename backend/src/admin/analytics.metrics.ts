@@ -22,7 +22,8 @@ export const METRIC_DEFINITIONS: Record<string, string> = {
   utilizationRate: 'Drivers on trip ÷ online drivers × 100.',
   grossBookings:
     'Succeeded / captured payment volume (gross merchandise value).',
-  netRevenue: 'Platform commission − succeeded refunds in the period.',
+  netRevenue:
+    'Passenger fee + driver commission − discounts − succeeded refunds in the period.',
 };
 
 export function round2(n: number): number {

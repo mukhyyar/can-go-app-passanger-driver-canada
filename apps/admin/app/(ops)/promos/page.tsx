@@ -21,17 +21,46 @@ export default function PromosPage() {
 
   useEffect(() => { load(); }, []);
 
+  async function run(request: Promise<unknown>) {
+    setErr(null);
+    try {
+      await request;
+      load();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  }
   async function create() {
-    await api('/admin/promos', { method: 'POST', body: JSON.stringify({ code, percentOff: Number(pct) }) });
-    load();
+    const percentOff = Number(pct);
+    if (!/^[A-Z0-9_-]{3,32}$/i.test(code.trim())) {
+      setErr('Code must be 3 to 32 letters, numbers, dashes or underscores');
+      return;
+    }
+    if (!(percentOff >= 1 && percentOff <= 100)) {
+      setErr('Percent off must be between 1 and 100');
+      return;
+    }
+    const warning =
+      percentOff > 40
+        ? '\n\nCAN-RIDE pays the discount and still pays the driver in full. Above 40% this ' +
+          'is more than the fee and commission combined, so each ride loses money.'
+        : '';
+    if (!window.confirm(`Create ${code.trim().toUpperCase()} for ${percentOff}% off the ride fare?${warning}`)) {
+      return;
+    }
+    await run(api('/admin/promos', { method: 'POST', body: JSON.stringify({ code: code.trim(), percentOff }) }));
   }
   async function toggle(id: string, active: boolean) {
-    await api(`/admin/promos/${id}`, { method: 'PATCH', body: JSON.stringify({ active: !active }) });
-    load();
+    await run(api(`/admin/promos/${id}`, { method: 'PATCH', body: JSON.stringify({ active: !active }) }));
   }
   return (
     <div>
       <h1 className="page-title">Promotions</h1>
+      <p className="muted" style={{ fontSize: 13 }}>
+        A code takes a percentage off the ride fare in the passenger&apos;s total. CAN-RIDE pays
+        for it; the driver earns the same. A use is counted when the ride request is created.
+      </p>
+      {err && <p className="error">{err}</p>}
       <DataGrid
         rows={rows}
         loading={loading}

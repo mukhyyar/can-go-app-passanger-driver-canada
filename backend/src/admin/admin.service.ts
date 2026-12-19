@@ -1,3 +1,4 @@
+import { DEFAULT_COMMISSION_PCT } from '../marketplace/commission.util';
 import {
   BadRequestException,
   ConflictException,
@@ -385,8 +386,11 @@ export class AdminOpsService {
     for (const snap of completedRideSnaps.values()) {
       const mktFee =
         snapField(snap, 'marketplaceFee') || snapField(snap, 'platformFee');
+      // A stored 0 is a real commission, not a missing one.
       const drvComm =
-        snapField(snap, 'driverCommission') || snapField(snap, 'platformFee');
+        (snap as Record<string, unknown> | null)?.driverCommission != null
+          ? snapField(snap, 'driverCommission')
+          : snapField(snap, 'platformFee');
       const returnDisc =
         snapField(snap, 'returnDiscountAmount') ||
         (snapField(snap, 'returnPrice') > 0
@@ -395,7 +399,14 @@ export class AdminOpsService {
       const enquiryDisc = snapField(snap, 'enquiryDiscountAmount');
       const grossRev =
         snapField(snap, 'canRideGrossRevenue') ||
-        Math.max(0, mktFee + drvComm - returnDisc - enquiryDisc);
+        Math.max(
+          0,
+          mktFee +
+            drvComm -
+            returnDisc -
+            enquiryDisc -
+            snapField(snap, 'promoDiscount'),
+        );
       commission += grossRev;
       tax += snapField(snap, 'taxAmount') || snapField(snap, 'tax');
       driverShare += snapField(snap, 'driverEarning');
@@ -4502,15 +4513,83 @@ export class AdminOpsService {
     const before = id
       ? await this.prisma.fareRule.findUnique({ where: { id } })
       : null;
-    const row = id
-      ? await this.prisma.fareRule.update({ where: { id }, data })
-      : await this.prisma.fareRule.create({ data });
+    this.assertFareRule(before, data);
+    let row;
+    try {
+      row = id
+        ? await this.prisma.fareRule.update({ where: { id }, data })
+        : await this.prisma.fareRule.create({
+            data: {
+              ...data,
+              platformCommissionPct:
+                data.platformCommissionPct ?? DEFAULT_COMMISSION_PCT,
+            },
+          });
+    } catch (e) {
+      if ((e as { code?: string })?.code === 'P2002') {
+        throw new BadRequestException(
+          'A fare rule for this service, class and currency already exists',
+        );
+      }
+      throw e;
+    }
     await this.audit(adminId, 'PRICING_CHANGE', 'FareRule', row.id, {
       ip,
       before,
       after: row,
     });
     return row;
+  }
+
+  private assertFareRule(
+    before: {
+      serviceType: string;
+      vehicleClass: string;
+      currency: string;
+      minBidMultiplier: unknown;
+      maxBidMultiplier: unknown;
+    } | null,
+    data: Prisma.FareRuleUncheckedCreateInput,
+  ) {
+    const min = Number(
+      data.minBidMultiplier ?? before?.minBidMultiplier ?? 0.8,
+    );
+    const max = Number(
+      data.maxBidMultiplier ?? before?.maxBidMultiplier ?? 1.5,
+    );
+    if (min > max) {
+      throw new BadRequestException(
+        'Minimum bid multiplier cannot exceed the maximum',
+      );
+    }
+    // Every quote falls back to the "*" rule, so it must stay usable.
+    if (before?.vehicleClass === '*' && before.currency === 'CAD') {
+      const moved =
+        data.serviceType !== before.serviceType ||
+        (data.vehicleClass ?? before.vehicleClass) !== before.vehicleClass ||
+        (data.currency ?? before.currency) !== before.currency;
+      if (moved || data.isActive === false) {
+        throw new BadRequestException(
+          'The default (*) rule cannot be deactivated or reassigned',
+        );
+      }
+    }
+  }
+
+  /** Apps fall back to built-in categories when none are active. */
+  private async assertAnotherActiveCategory(excludeId: string) {
+    const others = await this.prisma.catalogItem.count({
+      where: {
+        serviceType: 'VEHICLE_CATEGORY',
+        active: true,
+        id: { not: excludeId },
+      },
+    });
+    if (!others) {
+      throw new BadRequestException(
+        'At least one vehicle category must stay active',
+      );
+    }
   }
 
   async patchPromo(
@@ -4638,6 +4717,18 @@ export class AdminOpsService {
     },
     ip?: string,
   ) {
+    if (!data.name?.trim()) {
+      throw new BadRequestException('Category name is required');
+    }
+    for (const [label, value] of [
+      ['Price', data.basePrice],
+      ['Seats', data.passengerSeats],
+      ['Bags', data.luggagePlaces],
+    ] as const) {
+      if (value != null && !(Number(value) >= 0)) {
+        throw new BadRequestException(`${label} must be zero or more`);
+      }
+    }
     const rawSlug = (data.slug || idOrSlug || data.name)
       .toLowerCase()
       .trim()
@@ -4674,6 +4765,10 @@ export class AdminOpsService {
       : await this.prisma.catalogItem.findUnique({
           where: { slug: catalogSlug },
         });
+
+    if (existing?.active && data.active === false) {
+      await this.assertAnotherActiveCategory(existing.id);
+    }
 
     const row = existing
       ? await this.prisma.catalogItem.update({
@@ -4734,6 +4829,7 @@ export class AdminOpsService {
       },
     });
     if (!existing) throw new NotFoundException('Vehicle category not found');
+    if (existing.active) await this.assertAnotherActiveCategory(existing.id);
     await this.prisma.catalogItem.delete({ where: { id: existing.id } });
     await this.audit(
       adminId,

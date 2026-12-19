@@ -40,6 +40,27 @@ export type SimulationResult = {
   };
 };
 
+/** The passenger-facing text is typed by hand, so flag percentages it can't match. */
+function wordingMismatch(tier: CancellationPolicyTierRow): string | null {
+  const allowed = new Set<number>();
+  for (const [type, value] of [
+    [tier.passengerRefundType, tier.passengerRefundValue],
+    [tier.providerCompType, tier.providerCompValue],
+  ] as const) {
+    if (type === 'PERCENTAGE') {
+      allowed.add(Number(value));
+      allowed.add(100 - Number(value));
+    }
+  }
+  const text = `${tier.passengerDisplayLabel} ${tier.passengerDisplayTerms}`;
+  const odd = [...text.matchAll(/(\d+(?:\.\d+)?)\s*%/g)]
+    .map((m) => Number(m[1]))
+    .filter((n) => !allowed.has(n));
+  return odd.length
+    ? `Check the wording: it mentions ${odd.map((n) => `${n}%`).join(', ')}, which does not match the configured values.`
+    : null;
+}
+
 export function CancellationPolicyManager() {
   const { me } = useAuth();
   const canEdit = hasPermission(me?.permissions, 'pricing.edit');
@@ -74,6 +95,15 @@ export function CancellationPolicyManager() {
   }, []);
 
   async function saveTier(tier: CancellationPolicyTierRow) {
+    const mismatch = wordingMismatch(tier);
+    if (
+      !window.confirm(
+        `Apply "${tier.name}" to new cancellations?` +
+          (mismatch ? `\n\n${mismatch}` : ''),
+      )
+    ) {
+      return;
+    }
     setSavingKey(tier.tierKey);
     setErr(null);
     setSaveSuccess(null);

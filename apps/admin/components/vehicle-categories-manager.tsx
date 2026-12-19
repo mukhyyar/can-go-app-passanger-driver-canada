@@ -88,6 +88,12 @@ export function VehicleCategoriesManager() {
   }
 
   async function saveCategory(cat: VehicleCategoryItem) {
+    if (
+      !cat.active &&
+      !window.confirm(`Hide "${cat.name}" from passengers creating a ride?`)
+    ) {
+      return;
+    }
     setSaving(true);
     setErr(null);
     try {
@@ -116,6 +122,7 @@ export function VehicleCategoriesManager() {
   }
 
   async function removeCategory(cat: VehicleCategoryItem) {
+    if (!window.confirm(`Permanently delete the "${cat.name}" category?`)) return;
     setSaving(true);
     setErr(null);
     try {

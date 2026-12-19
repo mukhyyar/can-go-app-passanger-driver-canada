@@ -226,7 +226,10 @@ export class DriverWalletService {
             snap.passengerTotal,
         );
         const fee = Number(
-          snap.platformFee ?? snap.marketplaceFee ?? fare * 0.2,
+          snap.driverCommission ??
+            snap.platformFee ??
+            snap.marketplaceFee ??
+            fare * 0.2,
         );
         if (Number.isFinite(fare) && Number.isFinite(fee)) {
           rawEarning = Number(Math.max(0, fare - fee).toFixed(2));

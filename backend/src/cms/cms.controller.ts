@@ -19,6 +19,7 @@ import {
   Matches,
   Min,
   MinLength,
+  Max,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { UserRole } from '@prisma/client';
@@ -75,6 +76,7 @@ class CreatePromoDto {
   @Type(() => Number)
   @IsNumber()
   @Min(1)
+  @Max(100)
   percentOff?: number;
 
   @IsOptional()

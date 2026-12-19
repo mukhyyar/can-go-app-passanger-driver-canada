@@ -28,6 +28,8 @@ import {
 } from '../charts';
 import { Chip, Empty, Modal, statusTone, when } from '../ui';
 import { AnalyticsMap } from '../analytics-map';
+import { FleetMap } from '../fleet-map';
+import { NeedsAttention } from './needs-attention';
 
 type Meta = {
   serviceTypes: string[];
@@ -121,7 +123,7 @@ export function AnalyticsWorkspace() {
 
   useEffect(() => {
     api<Meta>('/admin/analytics/meta').then(setMeta).catch(() => undefined);
-    api<SavedView[]>('/admin/analytics/views').then(setViews).catch(() => undefined);
+    api<SavedView[]>('/admin/analytics/views?kind=filter').then(setViews).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -156,8 +158,8 @@ export function AnalyticsWorkspace() {
     <div className="analytics-page">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
-          <h1 className="page-title">Analytics &amp; BI Center</h1>
-          <p className="page-sub">CAN-RIDE marketplace intelligence · timezone-safe · aggregated on the server</p>
+          <h1 className="page-title">Dashboard</h1>
+          <p className="page-sub">Live operations, marketplace and revenue</p>
         </div>
         <div className="row">
           {demo && <Chip tone="warn">Demo Data</Chip>}
@@ -178,7 +180,7 @@ export function AnalyticsWorkspace() {
             <button
               className="btn ghost sm"
               onClick={() => {
-                router.replace('/analytics?tab=overview&range=7d&compare=period');
+                router.replace(`${path}?tab=overview&range=7d&compare=period`);
               }}
             >
               Reset
@@ -188,10 +190,10 @@ export function AnalyticsWorkspace() {
             </button>
             {hasPermission(perms, 'analytics.export') || hasPermission(perms, 'reports.export') ? (
               <>
-                <button className="btn ghost sm" onClick={() => void download(qs, tab, 'csv')}>
+                <button className="btn ghost sm" onClick={() => void download(qs, tab, 'csv').catch((e) => setErr(e.message))}>
                   CSV
                 </button>
-                <button className="btn ghost sm" onClick={() => void download(qs, tab, 'xlsx')}>
+                <button className="btn ghost sm" onClick={() => void download(qs, tab, 'xlsx').catch((e) => setErr(e.message))}>
                   Excel
                 </button>
                 <button className="btn ghost sm" onClick={() => window.print()}>
@@ -343,7 +345,7 @@ export function AnalyticsWorkspace() {
               query[k] = v;
             });
             await api('/admin/analytics/views', { method: 'POST', body: JSON.stringify({ name, kind: 'filter', query }) });
-            const list = await api<SavedView[]>('/admin/analytics/views');
+            const list = await api<SavedView[]>('/admin/analytics/views?kind=filter');
             setViews(list);
             setSaveOpen(false);
           }}
@@ -405,7 +407,7 @@ function Kpi({
           </div>
         </>
       ) : null}
-      <Sparkline values={card.sparkline?.length ? card.sparkline : [0]} color={sparkColor} />
+      {card.sparkline?.length ? <Sparkline values={card.sparkline} color={sparkColor} /> : null}
     </button>
   );
 }
@@ -436,6 +438,8 @@ function OverviewSection({
   const insightsList = Array.isArray(data.insights) ? data.insights : [];
   return (
     <>
+      <NeedsAttention />
+      <LiveNow live={liveMap} currency={currency} />
       {insightsList.length > 0 && (
         <section className="band">
           <h2>Insights</h2>
@@ -487,21 +491,50 @@ function OverviewSection({
           </section>
         </>
       )}
-      <section className="band">
-        <h2>Right now · Live snapshot (today)</h2>
-        <p className="muted" style={{ margin: '0 0 10px', fontSize: 12 }}>
-          Real-time marketplace status and today&apos;s totals (filtered by timezone and attributes; ignores date range).
-        </p>
-        <div className="kpis">
-          {Object.entries(liveMap).map(([key, v]) => (
-            <div className="kpi" key={key}>
-              <div className="label">{labelize(key)}</div>
-              <div className="value">{typeof v === 'boolean' ? (v ? 'Yes' : 'No') : typeof v === 'number' && key.toLowerCase().includes('revenue') ? formatMoney(v, currency) : String(v)}</div>
-            </div>
-          ))}
-        </div>
-      </section>
     </>
+  );
+}
+
+const LIVE_LABELS: Record<string, string> = {
+  passengersSearching: 'Waiting for offers',
+  unmatchedRequests: 'Open requests',
+  demandSupplyRatio: 'Demand / supply',
+  shortage: 'Driver shortage',
+  todayRevenue: 'Gross bookings today',
+  todayCompleted: 'Completed today',
+  todayCancellationRate: 'Cancellation rate today',
+};
+
+function LiveNow({ live, currency }: { live: Record<string, number | boolean>; currency: string }) {
+  const { me } = useAuth();
+  const value = (key: string, v: number | boolean) => {
+    if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+    if (key === 'todayRevenue') return formatMoney(v, currency);
+    return key.endsWith('Rate') ? `${v}%` : String(v);
+  };
+  return (
+    <section className="band">
+      <h2>Right now</h2>
+      <p className="muted" style={{ margin: '0 0 10px', fontSize: 12 }}>
+        Refreshes every 30 seconds. Ignores the date range above.
+      </p>
+      <div className="kpis">
+        {Object.entries(live).map(([key, v]) => (
+          <div className="kpi" key={key}>
+            <div className="label">{LIVE_LABELS[key] ?? labelize(key)}</div>
+            <div className="value">{value(key, v)}</div>
+          </div>
+        ))}
+      </div>
+      {hasPermission(me?.permissions, 'map.view') && (
+        <div className="panel live-wall" style={{ marginTop: 14 }}>
+          <FleetMap title="Live fleet" compact />
+          <p style={{ margin: '8px 0 0' }}>
+            <Link href="/map">Open full live map</Link>
+          </p>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -579,6 +612,7 @@ function RidesBody({ data, currency, compare, groupBy, onDrill }: { data: Record
   const funnelSteps = Array.isArray(funnel?.steps) ? funnel.steps : [];
   const byHour = Array.isArray(data.byHour) ? (data.byHour as Array<{ hour: number; value: number }>) : [];
   const byStatus = Array.isArray(data.byStatus) ? (data.byStatus as Array<{ label: string; value: number }>) : [];
+  const byService = Array.isArray(data.byService) ? (data.byService as Array<{ label: string; value: number }>) : [];
   const byVehicle = Array.isArray(data.byVehicle) ? (data.byVehicle as Array<{ label: string; value: number }>) : [];
   const byZone = Array.isArray(data.byZone) ? (data.byZone as Array<{ zone: string; requests: number }>) : [];
   const peak = data.peak as { note?: string } | undefined;
@@ -603,6 +637,10 @@ function RidesBody({ data, currency, compare, groupBy, onDrill }: { data: Record
         <div className="panel">
           <h3>By status</h3>
           <Donut slices={byStatus.map((s, i) => ({ label: s.label, value: s.value, color: COLORS[i % COLORS.length] }))} />
+        </div>
+        <div className="panel">
+          <h3>Service mix</h3>
+          <Donut slices={byService.map((s, i) => ({ label: labelize(s.label.toLowerCase()), value: Number(s.value), color: COLORS[i % COLORS.length] }))} />
         </div>
         <div className="panel">
           <h3>Vehicle type</h3>
@@ -1156,13 +1194,51 @@ function CustomReports({ qs }: { qs: string }) {
   const [chart, setChart] = useState('bar');
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [name, setName] = useState('');
+  const [saved, setSaved] = useState<SavedView[]>([]);
+  const [message, setMessage] = useState<string | null>(null);
+  const loadSaved = () =>
+    api<SavedView[]>('/admin/analytics/views?kind=report').then(setSaved).catch(() => undefined);
+  useEffect(() => {
+    void loadSaved();
+  }, []);
+  const failed = (e: unknown) => setMessage(e instanceof Error ? e.message : String(e));
   async function run() {
-    const d = await api<{ rows: Array<Record<string, unknown>> }>(`/admin/analytics/reports/run?${qs}`, {
-      method: 'POST',
-      body: JSON.stringify({ metrics, dimension, chartType: chart }),
-    });
-    setRows(d.rows);
+    setMessage(null);
+    try {
+      const d = await api<{ rows: Array<Record<string, unknown>> }>(`/admin/analytics/reports/run?${qs}`, {
+        method: 'POST',
+        body: JSON.stringify({ metrics, dimension, chartType: chart }),
+      });
+      setRows(d.rows);
+      if (!d.rows.length) setMessage('No rides match this period and filters.');
+    } catch (e) {
+      failed(e);
+    }
   }
+  async function save() {
+    try {
+      await api('/admin/analytics/views', {
+        method: 'POST',
+        body: JSON.stringify({ name, kind: 'report', query: { metrics, dimension, chartType: chart } }),
+      });
+      setMessage(`Saved "${name}".`);
+      setName('');
+      await loadSaved();
+    } catch (e) {
+      failed(e);
+    }
+  }
+  function apply(id: string) {
+    const q = saved.find((v) => v.id === id)?.query as
+      | { metrics?: string[]; dimension?: string; chartType?: string }
+      | undefined;
+    if (!q) return;
+    setMetrics(q.metrics ?? []);
+    setDimension(q.dimension ?? 'date');
+    setChart(q.chartType ?? 'bar');
+    setRows([]);
+  }
+  const columns = ['rides', 'revenue', 'cancellations'].filter((m) => metrics.includes(m));
   return (
     <div className="panel">
       <h3>Custom report builder</h3>
@@ -1181,30 +1257,34 @@ function CustomReports({ qs }: { qs: string }) {
           <option value="bar">Bar</option>
           <option value="table">Table</option>
         </select>
-        <button className="btn sm" onClick={() => void run()}>
+        <button className="btn sm" disabled={!columns.length} onClick={() => void run()}>
           Run
         </button>
       </div>
-      {chart === 'bar' && rows.length > 0 && (
-        <BarChart items={rows.map((r) => ({ label: String(r.dimension), value: Number(r.rides) }))} />
+      {message && <p className="muted">{message}</p>}
+      {chart === 'bar' && rows.length > 0 && columns.length > 0 && (
+        <>
+          <p className="muted" style={{ margin: '10px 0 4px' }}>{labelize(columns[0])}</p>
+          <BarChart items={rows.map((r) => ({ label: String(r.dimension), value: Number(r[columns[0]]) }))} />
+        </>
       )}
       <div className="table-wrap" style={{ marginTop: 12 }}>
         <table className="data">
           <thead>
             <tr>
               <th>Dimension</th>
-              <th>Rides</th>
-              <th>Revenue</th>
-              <th>Cancellations</th>
+              {columns.map((c) => (
+                <th key={c}>{labelize(c)}</th>
+              ))}
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
               <tr key={String(r.dimension)}>
                 <td>{String(r.dimension)}</td>
-                <td>{String(r.rides)}</td>
-                <td>{String(r.revenue)}</td>
-                <td>{String(r.cancellations)}</td>
+                {columns.map((c) => (
+                  <td key={c}>{String(r[c])}</td>
+                ))}
               </tr>
             ))}
           </tbody>
@@ -1212,18 +1292,19 @@ function CustomReports({ qs }: { qs: string }) {
       </div>
       <div className="row" style={{ marginTop: 12 }}>
         <input className="field" style={{ width: 220, margin: 0 }} placeholder="Save report as…" value={name} onChange={(e) => setName(e.target.value)} />
-        <button
-          className="btn sm"
-          disabled={!name}
-          onClick={() =>
-            api('/admin/analytics/views', {
-              method: 'POST',
-              body: JSON.stringify({ name, kind: 'report', query: { metrics, dimension, chartType: chart } }),
-            })
-          }
-        >
+        <button className="btn sm" disabled={!name} onClick={() => void save()}>
           Save report
         </button>
+        {saved.length > 0 && (
+          <select className="field" style={{ width: 200, margin: 0 }} value="" onChange={(e) => apply(e.target.value)}>
+            <option value="">Load saved report</option>
+            {saved.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
     </div>
   );

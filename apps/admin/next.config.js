@@ -1,5 +1,12 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Command Center, Live Operations and Analytics are now one dashboard.
+  async redirects() {
+    return [
+      { source: '/analytics', destination: '/', permanent: false },
+      { source: '/live', destination: '/', permanent: false },
+    ];
+  },
 };
 module.exports = nextConfig;

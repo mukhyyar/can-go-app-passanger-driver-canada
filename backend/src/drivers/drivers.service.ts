@@ -878,16 +878,19 @@ export class DriversService {
     return { url };
   }
 
-  /** Active FareRule commission, else platform configured default (20%). Never rewrite snapshots. */
+  /** Commission of the default RIDE fare rule, else the configured default. */
   private async resolveCommissionPct(): Promise<number> {
     const rule = await this.prisma.fareRule.findFirst({
-      where: { isActive: true, serviceType: 'RIDE' },
-      orderBy: { updatedAt: 'desc' },
+      where: {
+        isActive: true,
+        serviceType: 'RIDE',
+        vehicleClass: '*',
+        currency: 'CAD',
+      },
       select: { platformCommissionPct: true },
     });
     if (rule?.platformCommissionPct != null) {
-      const pct = Number(rule.platformCommissionPct.toString());
-      if (pct > 0) return pct;
+      return Number(rule.platformCommissionPct.toString());
     }
     const fallback = process.env.WALLET_DEFAULT_COMMISSION_PCT ?? '20';
     return Number(fallback);

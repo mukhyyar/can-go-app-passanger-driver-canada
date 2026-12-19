@@ -102,7 +102,7 @@ export function renderDriverFinancialSummary(
         <td align="right" style="font-weight: 600; color: #111827; padding: 10px 0;">+${grossFares}</td>
       </tr>
       <tr style="border-bottom: 1px solid #e5e7eb;">
-        <td style="color: #4b5563; padding: 10px 0;">Less: CAN-RIDE Platform Commission (20%)</td>
+        <td style="color: #4b5563; padding: 10px 0;">Less: CAN-RIDE Platform Commission</td>
         <td align="right" style="font-weight: 600; color: #dc2626; padding: 10px 0;">-${commission}</td>
       </tr>
       <tr style="border-bottom: 1px solid #e5e7eb; background-color: #f9fafb;">

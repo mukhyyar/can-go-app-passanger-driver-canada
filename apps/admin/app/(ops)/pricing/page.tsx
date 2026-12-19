@@ -6,8 +6,18 @@ import { useAuth } from '../../../lib/auth';
 import { DataGrid } from '../../../components/data-grid';
 import { CancellationPolicyManager } from '../../../components/cancellation-policy-manager';
 import { VehicleCategoriesManager } from '../../../components/vehicle-categories-manager';
-
-type FareRow = Record<string, unknown>;
+import { FarePreview } from '../../../components/fare-preview';
+import {
+  BOOKABLE_SERVICES,
+  confirmMessage,
+  FareField,
+  FarePayload,
+  FareRow,
+  payloadFromRow,
+  serviceLabel,
+  usesField,
+  validateFare,
+} from '../../../lib/fare';
 
 const EMPTY_NEW = {
   serviceType: 'RIDE',
@@ -20,28 +30,10 @@ const EMPTY_NEW = {
   minFare: '12',
   minBidMultiplier: '0.8',
   maxBidMultiplier: '1.5',
-  platformCommissionPct: '15',
+  platformCommissionPct: '20',
   taxPct: '0',
   isActive: true,
 };
-
-function payloadFromRow(row: FareRow) {
-  return {
-    serviceType: String(row.serviceType ?? 'RIDE'),
-    vehicleClass: String(row.vehicleClass ?? '*'),
-    currency: String(row.currency ?? 'CAD'),
-    baseFare: Number(row.baseFare),
-    perKm: Number(row.perKm),
-    perMinute: Number(row.perMinute),
-    perHour: Number(row.perHour ?? 0),
-    minFare: Number(row.minFare),
-    minBidMultiplier: Number(row.minBidMultiplier ?? 0.8),
-    maxBidMultiplier: Number(row.maxBidMultiplier ?? 1.5),
-    platformCommissionPct: Number(row.platformCommissionPct ?? 15),
-    taxPct: Number(row.taxPct ?? 0),
-    isActive: row.isActive !== false && row.isActive !== 'false',
-  };
-}
 
 function EditableNumber({
   row,
@@ -67,29 +59,13 @@ function EditableNumber({
   );
 }
 
-function EditableText({
-  row,
-  field,
-  disabled,
-  width = 88,
-}: {
-  row: FareRow;
-  field: string;
-  disabled: boolean;
-  width?: number;
-}) {
-  return (
-    <input
-      className="field"
-      style={{ margin: 0, width }}
-      defaultValue={String(row[field] ?? '')}
-      disabled={disabled}
-      onBlur={(e) => {
-        row[field] = e.target.value;
-      }}
-    />
-  );
-}
+const RATE_LABELS: [FareField, string][] = [
+  ['baseFare', 'Base'],
+  ['perKm', 'Per km'],
+  ['perMinute', 'Per min'],
+  ['perHour', 'Per hour'],
+  ['minFare', 'Minimum'],
+];
 
 export default function PricingPage() {
   const { me } = useAuth();
@@ -99,6 +75,8 @@ export default function PricingPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [newRule, setNewRule] = useState(EMPTY_NEW);
+  const [classes, setClasses] = useState<string[]>([]);
+  const [preview, setPreview] = useState<FarePayload | null>(null);
 
   function load() {
     setLoading(true);
@@ -111,40 +89,54 @@ export default function PricingPage() {
 
   useEffect(() => {
     load();
+    api<{ slug: string; active: boolean }[]>('/admin/vehicle-categories')
+      .then((res) => setClasses(res.filter((c) => c.active).map((c) => c.slug)))
+      .catch(() => setClasses([]));
   }, []);
 
-  async function save(row: FareRow) {
+  /** Validates and confirms; returns false when nothing was saved. */
+  async function submit(path: string, row: FareRow) {
+    const payload = payloadFromRow(row);
+    const invalid = validateFare(payload);
+    if (invalid) {
+      setErr(invalid);
+      return false;
+    }
+    if (!window.confirm(confirmMessage(payload))) return false;
     setSaving(true);
     setErr(null);
     try {
-      await api(`/admin/fare-rules/${row.id}`, {
-        method: 'PUT',
-        body: JSON.stringify(payloadFromRow(row)),
-      });
+      await api(path, { method: 'PUT', body: JSON.stringify(payload) });
       load();
+      return true;
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
+      return false;
     } finally {
       setSaving(false);
     }
   }
 
+  const save = (row: FareRow) => submit(`/admin/fare-rules/${row.id}`, row);
+
   async function create() {
-    setSaving(true);
-    setErr(null);
-    try {
-      await api('/admin/fare-rules', {
-        method: 'PUT',
-        body: JSON.stringify(payloadFromRow(newRule as FareRow)),
-      });
-      setNewRule(EMPTY_NEW);
-      load();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-    } finally {
-      setSaving(false);
-    }
+    if (await submit('/admin/fare-rules', newRule)) setNewRule(EMPTY_NEW);
   }
+
+  const newField = (field: keyof typeof EMPTY_NEW, label: string) => (
+    <label style={{ fontSize: 12 }}>
+      {label}
+      <input
+        className="field"
+        style={{ width: 76, margin: 0, display: 'block' }}
+        type="number"
+        min={0}
+        step="any"
+        value={String(newRule[field])}
+        onChange={(e) => setNewRule({ ...newRule, [field]: e.target.value })}
+      />
+    </label>
+  );
 
   return (
     <div>
@@ -163,6 +155,12 @@ export default function PricingPage() {
           Cancellation Policy
         </a>
       </div>
+      <p className="muted" style={{ fontSize: 13 }}>
+        Changes apply to new quotes only; existing offers keep their price and commission. The class
+        rule is chosen by the first vehicle category on the passenger&apos;s request, falling back to
+        &quot;*&quot;. Commission is deducted from the driver; the passenger marketplace fee is fixed
+        at 20%. Driver app previews assume 20% commission.
+      </p>
       {!canEdit && <p className="muted">Read-only — pricing.edit required to save.</p>}
       <DataGrid
         rows={rows}
@@ -172,79 +170,51 @@ export default function PricingPage() {
         onRefresh={load}
         toolbar={
           canEdit ? (
-            <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-              <input
-                className="field"
-                style={{ width: 100, margin: 0 }}
-                placeholder="Service"
-                value={newRule.serviceType}
-                onChange={(e) => setNewRule({ ...newRule, serviceType: e.target.value })}
-              />
-              <input
-                className="field"
-                style={{ width: 80, margin: 0 }}
-                placeholder="Class"
-                value={newRule.vehicleClass}
-                onChange={(e) => setNewRule({ ...newRule, vehicleClass: e.target.value })}
-              />
-              <input
-                className="field"
-                style={{ width: 64, margin: 0 }}
-                placeholder="CCY"
-                value={newRule.currency}
-                onChange={(e) => setNewRule({ ...newRule, currency: e.target.value })}
-              />
-              <input
-                className="field"
-                style={{ width: 64, margin: 0 }}
-                placeholder="Base"
-                value={newRule.baseFare}
-                onChange={(e) => setNewRule({ ...newRule, baseFare: e.target.value })}
-              />
-              <input
-                className="field"
-                style={{ width: 64, margin: 0 }}
-                placeholder="Per km"
-                value={newRule.perKm}
-                onChange={(e) => setNewRule({ ...newRule, perKm: e.target.value })}
-              />
-              <input
-                className="field"
-                style={{ width: 64, margin: 0 }}
-                placeholder="Per min"
-                value={newRule.perMinute}
-                onChange={(e) => setNewRule({ ...newRule, perMinute: e.target.value })}
-              />
-              <input
-                className="field"
-                style={{ width: 64, margin: 0 }}
-                placeholder="Per hr"
-                value={newRule.perHour}
-                onChange={(e) => setNewRule({ ...newRule, perHour: e.target.value })}
-              />
-              <input
-                className="field"
-                style={{ width: 64, margin: 0 }}
-                placeholder="Min"
-                value={newRule.minFare}
-                onChange={(e) => setNewRule({ ...newRule, minFare: e.target.value })}
-              />
-              <input
-                className="field"
-                style={{ width: 56, margin: 0 }}
-                placeholder="Comm %"
-                value={newRule.platformCommissionPct}
-                onChange={(e) =>
-                  setNewRule({ ...newRule, platformCommissionPct: e.target.value })
-                }
-              />
-              <input
-                className="field"
-                style={{ width: 56, margin: 0 }}
-                placeholder="Tax %"
-                value={newRule.taxPct}
-                onChange={(e) => setNewRule({ ...newRule, taxPct: e.target.value })}
-              />
+            <div className="row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'flex-end' }}>
+              <label style={{ fontSize: 12 }}>
+                Service
+                <select
+                  className="field"
+                  style={{ margin: 0, display: 'block' }}
+                  value={newRule.serviceType}
+                  onChange={(e) =>
+                    setNewRule({
+                      ...newRule,
+                      serviceType: e.target.value,
+                      perHour: e.target.value === 'PER_HOUR' ? '45' : '0',
+                    })
+                  }
+                >
+                  {BOOKABLE_SERVICES.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label style={{ fontSize: 12 }}>
+                Vehicle class
+                <select
+                  className="field"
+                  style={{ margin: 0, display: 'block' }}
+                  value={newRule.vehicleClass}
+                  onChange={(e) => setNewRule({ ...newRule, vehicleClass: e.target.value })}
+                >
+                  <option value="*">* (all others)</option>
+                  {classes.map((slug) => (
+                    <option key={slug} value={slug}>
+                      {slug}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {RATE_LABELS.filter(([f]) => usesField(newRule.serviceType, f)).map(([f, label]) => (
+                <span key={f}>{newField(f, label)}</span>
+              ))}
+              {newField('minBidMultiplier', 'Min bid ×')}
+              {newField('maxBidMultiplier', 'Max bid ×')}
+              {newField('platformCommissionPct', 'Commission %')}
+              {newField('taxPct', 'Tax %')}
               <button className="btn sm" disabled={saving} onClick={create}>
                 Add rule
               </button>
@@ -256,59 +226,22 @@ export default function PricingPage() {
             key: 'serviceType',
             label: 'Service',
             type: 'enum',
-            render: (r) => <EditableText row={r} field="serviceType" disabled={!canEdit} />,
+            render: (r) => serviceLabel(String(r.serviceType)),
           },
-          {
-            key: 'vehicleClass',
-            label: 'Class',
-            type: 'enum',
-            render: (r) => (
-              <EditableText row={r} field="vehicleClass" disabled={!canEdit} width={72} />
-            ),
-          },
-          {
-            key: 'currency',
-            label: 'CCY',
-            type: 'enum',
-            render: (r) => (
-              <EditableText row={r} field="currency" disabled={!canEdit} width={56} />
-            ),
-          },
-          {
-            key: 'baseFare',
-            label: 'Base',
-            type: 'number',
-            align: 'right',
-            render: (r) => <EditableNumber row={r} field="baseFare" disabled={!canEdit} />,
-          },
-          {
-            key: 'perKm',
-            label: 'Per km',
-            type: 'number',
-            align: 'right',
-            render: (r) => <EditableNumber row={r} field="perKm" disabled={!canEdit} />,
-          },
-          {
-            key: 'perMinute',
-            label: 'Per min',
-            type: 'number',
-            align: 'right',
-            render: (r) => <EditableNumber row={r} field="perMinute" disabled={!canEdit} />,
-          },
-          {
-            key: 'perHour',
-            label: 'Per hr',
-            type: 'number',
-            align: 'right',
-            render: (r) => <EditableNumber row={r} field="perHour" disabled={!canEdit} />,
-          },
-          {
-            key: 'minFare',
-            label: 'Min',
-            type: 'number',
-            align: 'right',
-            render: (r) => <EditableNumber row={r} field="minFare" disabled={!canEdit} />,
-          },
+          { key: 'vehicleClass', label: 'Class', type: 'enum' },
+          { key: 'currency', label: 'CCY', type: 'enum' },
+          ...RATE_LABELS.map(([field, label]) => ({
+            key: field,
+            label,
+            type: 'number' as const,
+            align: 'right' as const,
+            render: (r: FareRow) =>
+              usesField(String(r.serviceType), field) ? (
+                <EditableNumber row={r} field={field} disabled={!canEdit} />
+              ) : (
+                <span className="muted">—</span>
+              ),
+          })),
           {
             key: 'minBidMultiplier',
             label: 'Min bid ×',
@@ -329,7 +262,7 @@ export default function PricingPage() {
           },
           {
             key: 'platformCommissionPct',
-            label: 'Comm %',
+            label: 'Commission %',
             type: 'number',
             align: 'right',
             render: (r) => (
@@ -370,15 +303,23 @@ export default function PricingPage() {
             label: '',
             filterable: false,
             sortable: false,
-            render: (r) =>
-              canEdit ? (
-                <button className="btn sm" disabled={saving} onClick={() => save(r)}>
-                  Save
+            render: (r) => (
+              <div className="row" style={{ gap: 6 }}>
+                <button className="btn ghost sm" onClick={() => setPreview(payloadFromRow(r))}>
+                  Preview
                 </button>
-              ) : null,
+                {canEdit && (
+                  <button className="btn sm" disabled={saving} onClick={() => save(r)}>
+                    Save
+                  </button>
+                )}
+              </div>
+            ),
           },
         ]}
       />
+
+      {preview && <FarePreview rule={preview} onClose={() => setPreview(null)} />}
 
       <VehicleCategoriesManager />
 
