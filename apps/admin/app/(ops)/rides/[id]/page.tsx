@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import { api, hasPermission } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
 import { Chip, money, statusTone, when, Modal } from '../../../../components/ui';
+import { humanize } from '../../../../lib/format';
 
 export default function RideDetail() {
   const { id } = useParams<{ id: string }>();
@@ -81,7 +82,7 @@ export default function RideDetail() {
           {payments.map((p) => (
             <div key={p.id} className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
               <Link href={`/payments/${p.id}`}>
-                {money(Number(p.amount), p.currency)} · {p.status}
+                {money(Number(p.amount), p.currency)} · {humanize(p.status)}
               </Link>
               <Link className="btn ghost sm" href={`/payments/${p.id}`}>
                 Open

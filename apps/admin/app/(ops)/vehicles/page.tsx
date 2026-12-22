@@ -7,6 +7,7 @@ import {
 import { useToast } from '../../../components/toast';
 import { api, hasPermission } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import { humanize } from '../../../lib/format';
 
 export default function Page() {
   const { me } = useAuth();
@@ -144,7 +145,7 @@ export default function Page() {
           render: (r) => {
             const docs = (r as { documents?: Array<{ docType: string; status: string }> })?.documents ?? [];
             if (docs.length === 0) return 'None';
-            return docs.map((d) => `${d.docType}: ${d.status}`).join(', ');
+            return docs.map((d) => `${humanize(d.docType)}: ${humanize(d.status)}`).join(', ');
           },
         },
         { key: 'driver.fullName', label: 'Driver', render: (r) => String((r.driver as { fullName?: string })?.fullName ?? '—') },

@@ -8,13 +8,6 @@ export const AUTH_EXPIRED_EVENT = 'cango:auth-expired';
 export type Tokens = {
   accessToken: string;
   refreshToken: string | null;
-  impersonation?: {
-    enabled: boolean;
-    by?: string;
-    sessionId?: string;
-    readOnly: boolean;
-    expiresAt?: string;
-  };
 };
 
 export function readTokens(): Tokens | null {

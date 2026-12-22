@@ -113,10 +113,6 @@ export default () => ({
         ? 'https://admin.can-rides.ca'
         : 'http://127.0.0.1:3001')
     ).replace(/\/+$/, ''),
-    impersonationTtlMinutes: parseInt(
-      process.env.IMPERSONATION_TTL_MINUTES ?? '12',
-      10,
-    ),
     alertEmails: (process.env.ADMIN_ALERT_EMAILS ?? '')
       .split(',')
       .map((s) => s.trim())

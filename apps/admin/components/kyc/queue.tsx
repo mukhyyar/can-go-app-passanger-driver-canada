@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDismiss } from '../../lib/use-dismiss';
 import { useRouter } from 'next/navigation';
 import { api, hasPermission } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -49,6 +50,8 @@ export function KycQueue() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [viewsOpen, setViewsOpen] = useState(false);
+  const viewsRef = useRef<HTMLDivElement>(null);
+  useDismiss(viewsRef, viewsOpen, () => setViewsOpen(false));
   const [views, setViews] = useState<SavedView[]>([]);
   const [busy, setBusy] = useState(false);
   const syncedAt = data?.generatedAt;
@@ -181,7 +184,7 @@ export function KycQueue() {
           <button className="btn ghost sm" type="button" onClick={exportCsv} disabled={!rows.length}>
             Export
           </button>
-          <div className="kyc-menu-wrap">
+          <div className="kyc-menu-wrap" ref={viewsRef}>
             <button className="btn ghost sm" type="button" onClick={() => setViewsOpen((v) => !v)}>
               Saved Views
             </button>
@@ -491,14 +494,9 @@ function QueueRow({
   onAssign: () => void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!menuOpen) return;
-    function close(e: MouseEvent) {
-      if (!menuRef.current?.contains(e.target as Node)) onMenu();
-    }
-    window.addEventListener('click', close);
-    return () => window.removeEventListener('click', close);
-  }, [menuOpen, onMenu]);
+  useDismiss(menuRef, menuOpen, () => {
+    if (menuOpen) onMenu();
+  });
 
   return (
     <tr className={checked ? 'selected' : ''} onClick={onOpen}>
@@ -563,7 +561,7 @@ function QueueRow({
             ⋯
           </button>
           {menuOpen && (
-            <div className="kyc-pop right" role="menu">
+            <div className="kyc-pop right" role="menu" onClick={onMenu}>
               <button type="button" onClick={onOpen}>
                 Open review
               </button>

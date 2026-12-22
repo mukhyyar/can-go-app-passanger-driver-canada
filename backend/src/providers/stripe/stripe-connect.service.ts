@@ -8,6 +8,25 @@ import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
 import { StripeKeys, StripeModeService } from './stripe-mode.service';
 
+/**
+ * Whether a connected account has finished onboarding for CAN-RIDE payouts:
+ * it can take transfers and pay out to the bank. Accounts created with
+ * Accounts v2 have the recipient configuration only, so charges_enabled stays
+ * false on them; an active transfers capability counts instead. Accounts
+ * created earlier with v1 (card_payments + transfers) still pass on
+ * charges_enabled as before.
+ */
+export function isConnectAccountReady(account: {
+  chargesEnabled?: boolean | null;
+  payoutsEnabled?: boolean | null;
+  transfersActive?: boolean | null;
+}): boolean {
+  return Boolean(
+    account.payoutsEnabled &&
+    (account.chargesEnabled || account.transfersActive),
+  );
+}
+
 @Injectable()
 export class StripeConnectService {
   private readonly logger = new Logger(StripeConnectService.name);
@@ -54,7 +73,18 @@ export class StripeConnectService {
   }
 
   /**
-   * Creates an Express Connected Account for a Canadian driver/transport provider.
+   * Creates an Express-dashboard connected account for a Canadian driver.
+   *
+   * Uses Accounts v2 (POST /v2/core/accounts): Stripe no longer lets new
+   * Connect setups create accounts with POST /v1/accounts. Only creation moved;
+   * Stripe still accepts these account ids on the v1 endpoints used below
+   * (account links, retrieve, login links, transfers), so drivers onboarded
+   * with v1 accounts keep working unchanged.
+   *
+   * The account gets the recipient configuration only: CAN-RIDE uses Separate
+   * Charges & Transfers, so drivers receive transfers and are never the
+   * merchant of record. An Express dashboard requires the platform to be the
+   * fees and losses collector.
    */
   async createDriverExpressAccount(
     driverId: string,
@@ -62,35 +92,57 @@ export class StripeConnectService {
     opts?: { isIndividual?: boolean },
   ): Promise<string> {
     const stripe = this.getClient(await this.mode?.forDriver(driverId));
-    const businessType =
-      opts?.isIndividual === false ? 'company' : 'individual';
-    const account = await stripe.accounts.create({
-      type: 'express',
-      country: 'CA',
-      email: email || undefined,
-      capabilities: {
-        transfers: { requested: true },
-        card_payments: { requested: true },
-      },
-      business_type: businessType,
-      metadata: {
-        driverId,
-        platform: 'CAN_RIDE',
-      },
-      settings: {
-        payouts: {
-          schedule: {
-            // Connected Express account pays out transferred funds to the driver's bank;
-            // CAN-RIDE platform controls hold timing before executing the Stripe Transfer.
-            interval: 'daily',
+    const entityType = opts?.isIndividual === false ? 'company' : 'individual';
+    const account = await stripe.v2.core.accounts.create(
+      {
+        contact_email: email || undefined,
+        dashboard: 'express',
+        identity: { country: 'CA', entity_type: entityType },
+        configuration: {
+          recipient: {
+            capabilities: {
+              stripe_balance: { stripe_transfers: { requested: true } },
+            },
           },
         },
+        defaults: {
+          currency: 'cad',
+          responsibilities: {
+            fees_collector: 'application',
+            losses_collector: 'application',
+          },
+        },
+        metadata: {
+          driverId,
+          platform: 'CAN_RIDE',
+        },
       },
-    });
-    this.logger.log(
-      `Created Stripe Express account ${account.id} for driver ${driverId} (${businessType})`,
+      // The client stays pinned to an older version for v1 calls; v2
+      // endpoints need the version this SDK release was built for.
+      { apiVersion: Stripe.API_VERSION },
     );
+    this.logger.log(
+      `Created Stripe Express account ${account.id} for driver ${driverId} (${entityType})`,
+    );
+    await this.setDailyPayouts(stripe, account.id);
     return account.id;
+  }
+
+  /**
+   * Transferred funds go out to the driver's bank daily; CAN-RIDE controls the
+   * hold before it makes the Transfer. Daily is already Stripe's default for
+   * Canada, so a failure here is logged and does not stop onboarding.
+   */
+  private async setDailyPayouts(stripe: Stripe, accountId: string) {
+    try {
+      await stripe.accounts.update(accountId, {
+        settings: { payouts: { schedule: { interval: 'daily' } } },
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Could not set daily payouts on ${accountId}: ${(err as Error).message}`,
+      );
+    }
   }
 
   /**
@@ -140,6 +192,7 @@ export class StripeConnectService {
       id: account.id,
       chargesEnabled: account.charges_enabled,
       payoutsEnabled: account.payouts_enabled,
+      transfersActive: account.capabilities?.transfers === 'active',
       detailsSubmitted: account.details_submitted,
       requirements: {
         currentlyDue: account.requirements?.currently_due ?? [],

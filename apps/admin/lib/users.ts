@@ -1,3 +1,5 @@
+import { label } from './format';
+
 export type UserRoleFilter = '' | 'PASSENGER' | 'DRIVER' | 'DUAL' | 'ADMIN' | 'SUPER_ADMIN';
 export type AccountStatusFilter = '' | 'active' | 'suspended' | 'archived' | 'anonymized';
 export type KycFilter =
@@ -228,7 +230,7 @@ export function kycShort(status?: string | null) {
     case 'SUSPENDED':
       return 'Suspended';
     default:
-      return status?.replace(/_/g, ' ') || '—';
+      return status ? label(status) : '—';
   }
 }
 

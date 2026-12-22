@@ -344,18 +344,20 @@ export function buildVerificationChecks(input: {
     result: license ? 'pass' : 'fail',
   });
 
+  // The label states the outcome, so a failed check never reads as "is not expired".
   if (license?.expiresAt) {
     const expired = license.expiresAt.getTime() < now.getTime();
+    const when = expiryLabel(license.expiresAt, now) ?? undefined;
     checks.push({
       id: 'licence_not_expired',
-      label: 'Licence is not expired',
+      label: expired ? 'Licence has expired' : 'Licence is not expired',
       result: expired ? 'fail' : 'pass',
-      detail: expiryLabel(license.expiresAt, now) ?? undefined,
+      detail: expired ? when?.replace(/^Expired /, '') : when,
     });
   } else {
     checks.push({
       id: 'licence_not_expired',
-      label: 'Licence is not expired',
+      label: 'Licence expiry date',
       result: 'unavailable',
       detail: 'No expiry date on file',
     });

@@ -136,6 +136,43 @@ describe('EmailService', () => {
     expect(mockTransporter.sendMail).toHaveBeenCalledTimes(1);
   });
 
+  describe('sendTemplate result', () => {
+    const send = () =>
+      emailService.sendTemplate('raw', 'user@example.ca', 'Hi', '<p>x</p>');
+
+    it('is true when the message went out', async () => {
+      await expect(send()).resolves.toBe(true);
+    });
+
+    it('is false when email is disabled or the address is anonymized', async () => {
+      mockConfigService.get.mockImplementation(() => false);
+      await expect(send()).resolves.toBe(false);
+      mockConfigService.get.mockImplementation((k: string) =>
+        k === 'email.enabled' ? true : null,
+      );
+      await expect(
+        emailService.sendTemplate('raw', 'x@anonymized.invalid', 'Hi', '<p/>'),
+      ).resolves.toBe(false);
+      expect(mockTransporter.sendMail).not.toHaveBeenCalled();
+    });
+
+    it('is false (and does not throw) when every send attempt fails', async () => {
+      const spy = jest
+        .spyOn(global, 'setTimeout')
+        .mockImplementation(((fn: () => void) => {
+          fn();
+          return 0 as unknown as NodeJS.Timeout;
+        }) as any);
+      mockTransporter.sendMail.mockRejectedValue(new Error('smtp down'));
+      try {
+        await expect(send()).resolves.toBe(false);
+        expect(mockTransporter.sendMail).toHaveBeenCalledTimes(3);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  });
+
   it('enforces cooldown if prior delivery attempt recently failed (< 15 mins)', async () => {
     mockPrisma.notificationDelivery.findFirst.mockResolvedValue({
       id: 'failed_del_1',

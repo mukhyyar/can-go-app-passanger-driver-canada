@@ -10,9 +10,7 @@ import { Chip, EmptyState, money, statusTone, when } from '../ui';
 import { ImpersonateButton } from '../impersonate';
 import { KycActionMenu } from '../kyc/action-menu';
 import { DangerZoneModal } from './danger-zone-modal';
-import { LoginLinkModal } from './login-link-modal';
 import { ResetPasswordModal } from './reset-password-modal';
-import { TemporaryAccessModal } from './temporary-access-modal';
 import { SuspendUserModal } from './suspend-modal';
 import { OperatingZonesWorkspace } from '../operating-zones-workspace';
 import type { OperatingZoneRow } from '../../lib/operating-zone-geo';
@@ -91,9 +89,7 @@ export function User360Workspace() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<TabId>('overview');
   const [suspendOpen, setSuspendOpen] = useState(false);
-  const [loginLinkOpen, setLoginLinkOpen] = useState(false);
   const [resetPasswordOpen, setResetPasswordOpen] = useState(false);
-  const [temporaryOpen, setTemporaryOpen] = useState(false);
   const [dangerOpen, setDangerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -389,19 +385,6 @@ export function User360Workspace() {
             hasDriver={isDriver}
             defaultRole={role === 'DRIVER' ? 'DRIVER' : 'PASSENGER'}
           />
-          {canImpersonate && (
-            <button type="button" className="btn ghost sm" onClick={() => setLoginLinkOpen(true)}>
-              Login link
-            </button>
-          )}
-          {me?.adminRole?.slug === 'super-admin' &&
-            (role === 'PASSENGER' || role === 'DRIVER') &&
-            !user.isSuspended &&
-            !isArchived && (
-              <button type="button" className="btn ghost sm" onClick={() => setTemporaryOpen(true)}>
-                Temporary access
-              </button>
-            )}
           {canResetPassword && (
             <button type="button" className="btn ghost sm" onClick={() => setResetPasswordOpen(true)}>
               Reset password
@@ -648,19 +631,6 @@ export function User360Workspace() {
           busy={busy}
           onClose={() => setSuspendOpen(false)}
           onConfirm={confirmSuspend}
-        />
-      )}
-      {loginLinkOpen && (
-        <LoginLinkModal userId={String(id)} name={name} onClose={() => setLoginLinkOpen(false)} />
-      )}
-      {temporaryOpen && (
-        <TemporaryAccessModal
-          userId={String(id)}
-          name={name}
-          hasPassenger={isPassenger}
-          hasDriver={isDriver}
-          defaultRole={role === 'DRIVER' ? 'DRIVER' : 'PASSENGER'}
-          onClose={() => setTemporaryOpen(false)}
         />
       )}
       {resetPasswordOpen && (

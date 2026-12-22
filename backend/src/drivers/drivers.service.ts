@@ -36,7 +36,10 @@ import type {
 import { DocumentLifecycleStatus } from '@prisma/client';
 import { sanitizeContentDispositionFilename } from './vehicle-photos.util';
 import { normalizeAccountMask } from './payment-mask.util';
-import { StripeConnectService } from '../providers/stripe/stripe-connect.service';
+import {
+  isConnectAccountReady,
+  StripeConnectService,
+} from '../providers/stripe/stripe-connect.service';
 
 type PayoutSettings = {
   billingPeriod?: string;
@@ -720,7 +723,7 @@ export class DriversService {
       const status = await this.stripeConnect.getAccountStatus(
         driver.stripeAccountId,
       );
-      const isComplete = status.chargesEnabled && status.payoutsEnabled;
+      const isComplete = isConnectAccountReady(status);
       const hasDisabledReason = Boolean(status.requirements.disabledReason);
       const hasDue =
         status.requirements.currentlyDue.length > 0 ||
@@ -802,7 +805,7 @@ export class DriversService {
     }
     try {
       const status = await this.stripeConnect.getAccountStatus(cleanId);
-      const isComplete = status.chargesEnabled && status.payoutsEnabled;
+      const isComplete = isConnectAccountReady(status);
       const hasDisabledReason = Boolean(status.requirements.disabledReason);
       const hasDue =
         status.requirements.currentlyDue.length > 0 ||

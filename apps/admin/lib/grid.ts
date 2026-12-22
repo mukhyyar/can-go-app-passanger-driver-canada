@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { humanize } from './format';
 
 export type ColType = 'text' | 'number' | 'date' | 'enum' | 'boolean';
 
@@ -37,7 +38,8 @@ export function cellValue(col: GridColumn, row: Record<string, unknown>): unknow
   return deep(row, col.key);
 }
 
-export function displayValue(v: unknown): string {
+/** Text shown for a value. `raw` keeps database codes as they are (used for CSV export). */
+export function displayValue(v: unknown, raw = false): string {
   if (v == null || v === '') return '';
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
   if (v instanceof Date) return v.toISOString();
@@ -48,7 +50,7 @@ export function displayValue(v: unknown): string {
       return String(v);
     }
   }
-  return String(v);
+  return raw ? String(v) : humanize(String(v));
 }
 
 export function isDateish(v: unknown): boolean {
@@ -123,7 +125,10 @@ export function matchesFilter(value: unknown, filter: ColFilter | undefined, _ty
   if (filter.kind === 'text') {
     const q = filter.q.trim().toLowerCase();
     if (!q) return true;
-    return displayValue(value).toLowerCase().includes(q);
+    return (
+      displayValue(value).toLowerCase().includes(q) ||
+      displayValue(value, true).toLowerCase().includes(q)
+    );
   }
   if (filter.kind === 'enum') {
     if (!filter.selected.length) return true;
@@ -238,7 +243,7 @@ export function csvEscape(v: string): string {
 export function toCsv(rows: Record<string, unknown>[], columns: GridColumn[]): string {
   const cols = columns.filter((c) => !isActionCol(c));
   const header = cols.map((c) => csvEscape(c.label || c.key)).join(',');
-  const body = rows.map((row) => cols.map((c) => csvEscape(displayValue(cellValue(c, row)))).join(',')).join('\n');
+  const body = rows.map((row) => cols.map((c) => csvEscape(displayValue(cellValue(c, row), true))).join(',')).join('\n');
   return `${header}\n${body}`;
 }
 

@@ -10,6 +10,7 @@ import {
 } from '../../lib/kyc';
 import { InlineEditField } from './dialogs';
 import { AccountBadge, Avatar, DocGlyph, KycProgress, KycStatusBadge } from './status';
+import { label } from '../../lib/format';
 
 export function DriverSnapshot({
   workspace,
@@ -262,7 +263,7 @@ export function DriverSnapshot({
                 <span className="kyc-check-meta muted">
                   {item.status === 'MISSING'
                     ? 'Missing'
-                    : item.status.replace(/_/g, ' ')}
+                    : label(item.status)}
                   {item.uploadSource ? ` · ${sourceLabel(item.uploadSource)}` : ''}
                   {item.expiryLabel ? ` · ${item.expiryLabel}` : ''}
                 </span>
@@ -296,7 +297,7 @@ export function DriverSnapshot({
                     ) : null}
                     <span className="kyc-ver-badge sm">V{d.versionNumber}</span>
                   </span>
-                  <span className="muted">{d.status.replace(/_/g, ' ')}</span>
+                  <span className="muted">{label(d.status)}</span>
                 </button>
               </li>
             ))}

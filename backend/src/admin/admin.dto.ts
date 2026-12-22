@@ -21,27 +21,6 @@ import { MAX_COMMISSION_PCT } from '../marketplace/commission.util';
 import { UserRole, DriverApprovalStatus } from '@prisma/client';
 import { OFFERED_SERVICE_TYPES } from '../marketplace/offered-services';
 
-export class ImpersonateDto {
-  @IsString()
-  @MinLength(8)
-  reason!: string;
-
-  @IsOptional()
-  @IsBoolean()
-  readOnly?: boolean;
-
-  @IsOptional()
-  @IsIn(['PASSENGER', 'DRIVER'])
-  asRole?: 'PASSENGER' | 'DRIVER';
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(5)
-  @Max(60)
-  ttlMinutes?: number;
-}
-
 export class ReviewPayoutDetailsDto {
   /** APPROVE → VERIFIED (withdraw allowed); REJECT → REJECTED */
   @IsString()
@@ -148,21 +127,6 @@ export class UserTagDto {
   @IsString()
   @MinLength(2)
   label!: string;
-}
-
-export class LoginLinkDto {
-  @IsOptional()
-  @IsString()
-  reason?: string;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  expiresInMinutes?: number;
-
-  @IsOptional()
-  @IsBoolean()
-  singleUse?: boolean;
 }
 
 export class TemporaryAccessDto {

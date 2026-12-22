@@ -1,5 +1,7 @@
 import { DEFAULT_COMMISSION_PCT } from '../marketplace/commission.util';
 import { realOnly } from './real-only';
+import { EmailService } from '../email/email.service';
+import { escapeHtml } from '../email/templates/layout';
 import { OFFERED_SERVICE_TYPES } from '../marketplace/offered-services';
 import {
   BadRequestException,
@@ -24,7 +26,7 @@ import {
   WalletEntryStatus,
   WalletEntryType,
 } from '@prisma/client';
-import { createHash, randomBytes } from 'crypto';
+import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { PasswordService } from '../auth/password.service';
 import { TokensService } from '../auth/tokens.service';
@@ -205,6 +207,7 @@ export class AdminOpsService {
     @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider,
     @Inject(SMS_PROVIDER) private readonly sms: SmsProvider,
     @Optional() private readonly wallet?: DriverWalletService,
+    @Optional() private readonly email?: EmailService,
   ) {}
 
   /** Authenticated avatar bytes for admin UI (never expose loopback MinIO URLs). */
@@ -263,6 +266,61 @@ export class AdminOpsService {
   }
 
   // ---------- Dashboard ----------
+
+  /**
+   * Counts for the header bell. Each item is only queried and returned when the
+   * caller holds the permission for the page it links to.
+   */
+  async adminNotices(user: { role?: string; permissions?: string[] }) {
+    const perms = user.permissions ?? [];
+    const can = (p: string) =>
+      user.role === UserRole.SUPER_ADMIN ||
+      perms.includes('*') ||
+      perms.includes(p);
+    const out: Record<string, number> = {};
+    const jobs: Promise<void>[] = [];
+    const add = (key: string, perm: string, count: () => Promise<number>) => {
+      if (can(perm)) jobs.push(count().then((n) => void (out[key] = n)));
+    };
+    add('pendingKyc', 'kyc.view', () =>
+      this.reporting.driverProfile.count({
+        where: {
+          approvalStatus: {
+            in: [
+              DriverApprovalStatus.PENDING_KYC,
+              DriverApprovalStatus.IN_REVIEW,
+              DriverApprovalStatus.ACTION_REQUIRED,
+            ],
+          },
+        },
+      }),
+    );
+    add('slaBreached', 'cases.view', () =>
+      this.prisma.supportCase.count({
+        where: {
+          status: { not: SupportCaseStatus.RESOLVED },
+          slaDueAt: { lt: new Date() },
+        },
+      }),
+    );
+    add('failedPayments', 'payments.view', () =>
+      this.reporting.payment.count({
+        where: { status: { in: ['failed', 'FAILED'] } },
+      }),
+    );
+    add('vipPending', 'users.vip', () =>
+      this.reporting.passengerProfile.count({
+        where: { isVip: false, vipRequestedAt: { not: null } },
+      }),
+    );
+    add('ratingsReview', 'ratings.view', () =>
+      this.reporting.rating.count({
+        where: { moderationStatus: 'PENDING_REVIEW' },
+      }),
+    );
+    await Promise.all(jobs);
+    return out;
+  }
 
   async dashboardKpis(range = '30d', from?: string, to?: string) {
     const { start, end } = rangeStart(range, from, to);
@@ -2035,120 +2093,6 @@ export class AdminOpsService {
     };
   }
 
-  async issueImpersonation(
-    adminId: string,
-    targetUserId: string,
-    dto: {
-      reason: string;
-      readOnly?: boolean;
-      asRole?: 'PASSENGER' | 'DRIVER';
-      ttlMinutes?: number;
-    },
-    meta?: { ip?: string; userAgent?: string; adminRole?: string },
-  ) {
-    if (!dto.reason || dto.reason.trim().length < 8) {
-      throw new BadRequestException('Reason required (min 8 characters)');
-    }
-    const readOnly = dto.readOnly !== false;
-    if (!readOnly && meta?.adminRole !== UserRole.SUPER_ADMIN) {
-      throw new ForbiddenException(
-        'Write-mode impersonation is restricted to Super Admins',
-      );
-    }
-
-    const target = await this.prisma.user.findUnique({
-      where: { id: targetUserId },
-      include: { passengerProfile: true, driverProfile: true },
-    });
-    if (!target) throw new NotFoundException('User not found');
-    if (
-      target.role === UserRole.ADMIN ||
-      target.role === UserRole.SUPER_ADMIN
-    ) {
-      throw new ForbiddenException('Cannot impersonate an admin');
-    }
-    if (target.isSuspended) {
-      throw new ForbiddenException('Target is suspended');
-    }
-
-    let effectiveRole: UserRole = target.role;
-    if (dto.asRole === 'DRIVER') {
-      if (target.role !== UserRole.DRIVER && !target.driverProfile) {
-        throw new BadRequestException('User does not have a driver profile');
-      }
-      effectiveRole = UserRole.DRIVER;
-    } else if (dto.asRole === 'PASSENGER') {
-      if (target.role !== UserRole.PASSENGER && !target.passengerProfile) {
-        throw new BadRequestException('User does not have a passenger profile');
-      }
-      effectiveRole = UserRole.PASSENGER;
-    }
-
-    const raw = randomBytes(32).toString('base64url');
-    const tokenHash = createHash('sha256').update(raw).digest('hex');
-    const defaultMinutes =
-      this.config.get<number>('admin.impersonationTtlMinutes') ?? 15;
-    const requestedMinutes = dto.ttlMinutes ?? defaultMinutes;
-    const minutes = Math.min(60, Math.max(5, Number(requestedMinutes) || 15));
-    const expiresAt = new Date(Date.now() + minutes * 60_000);
-
-    const session = await this.prisma.impersonationSession.create({
-      data: {
-        adminId,
-        targetUserId,
-        reason: dto.reason.trim(),
-        readOnly,
-        tokenHash,
-        expiresAt,
-        ip: meta?.ip,
-        userAgent: meta?.userAgent,
-      },
-    });
-
-    const passengerBase = (
-      this.config.get<string>('admin.passengerWebBase') ??
-      'http://127.0.0.1:3002'
-    ).replace(/\/+$/, '');
-    const adminBase = (
-      this.config.get<string>('admin.adminWebBase') ?? 'http://127.0.0.1:3001'
-    ).replace(/\/+$/, '');
-    const loginUrl =
-      effectiveRole === UserRole.DRIVER
-        ? `${adminBase}/preview/driver?t=${raw}&as=driver`
-        : `${passengerBase}/impersonate?t=${raw}&as=passenger`;
-
-    await this.audit(adminId, 'USER_IMPERSONATE_ISSUE', 'User', targetUserId, {
-      ip: meta?.ip,
-      reason: dto.reason.trim(),
-      meta: {
-        readOnly,
-        sessionId: session.id,
-        targetRole: target.role,
-        effectiveRole,
-      },
-    });
-
-    const displayName =
-      target.passengerProfile?.fullName ||
-      target.driverProfile?.fullName ||
-      target.email ||
-      target.id;
-
-    return {
-      sessionId: session.id,
-      expiresAt: expiresAt.toISOString(),
-      readOnly,
-      loginUrl,
-      copyUrl: loginUrl,
-      target: {
-        id: target.id,
-        role: target.role,
-        effectiveRole,
-        displayName,
-      },
-    };
-  }
-
   async listImpersonations(targetUserId: string) {
     const rows = await this.prisma.impersonationSession.findMany({
       where: { targetUserId },
@@ -2316,143 +2260,6 @@ export class AdminOpsService {
       meta: { tagId },
     });
     return { ok: true };
-  }
-
-  async issueLoginLink(
-    adminId: string,
-    targetUserId: string,
-    dto: { reason?: string; expiresInMinutes?: number; singleUse?: boolean },
-    meta?: { ip?: string },
-  ) {
-    const target = await this.prisma.user.findUnique({
-      where: { id: targetUserId },
-      include: { passengerProfile: true, driverProfile: true },
-    });
-    if (!target) throw new NotFoundException('User not found');
-    if (
-      target.role === UserRole.ADMIN ||
-      target.role === UserRole.SUPER_ADMIN
-    ) {
-      throw new ForbiddenException('Cannot issue login link for an admin');
-    }
-    if (target.isSuspended) {
-      throw new ForbiddenException('Target is suspended');
-    }
-
-    const allowed = [5, 15, 30, 60];
-    const minutes = allowed.includes(Number(dto.expiresInMinutes))
-      ? Number(dto.expiresInMinutes)
-      : 15;
-    const raw = randomBytes(32).toString('base64url');
-    const tokenHash = createHash('sha256').update(raw).digest('hex');
-    const expiresAt = new Date(Date.now() + minutes * 60_000);
-    const singleUse = dto.singleUse !== false;
-    const reason = (dto.reason || 'Temporary secure login link').trim();
-
-    const link = await this.prisma.userLoginLink.create({
-      data: {
-        adminId,
-        targetUserId,
-        tokenHash,
-        reason,
-        singleUse,
-        expiresAt,
-      },
-    });
-
-    // Reuse impersonation consume path for short-lived access (hashed separately).
-    const impersonation = await this.prisma.impersonationSession.create({
-      data: {
-        adminId,
-        targetUserId,
-        reason: `LOGIN_LINK:${reason}`,
-        readOnly: true,
-        tokenHash,
-        expiresAt,
-        ip: meta?.ip,
-      },
-    });
-
-    const passengerBase = (
-      this.config.get<string>('admin.passengerWebBase') ??
-      'http://127.0.0.1:3002'
-    ).replace(/\/+$/, '');
-    const adminBase = (
-      this.config.get<string>('admin.adminWebBase') ?? 'http://127.0.0.1:3001'
-    ).replace(/\/+$/, '');
-    const loginUrl =
-      target.role === UserRole.DRIVER
-        ? `${adminBase}/preview/driver?t=${raw}&as=driver`
-        : `${passengerBase}/impersonate?t=${raw}&as=passenger`;
-
-    await this.audit(adminId, 'LOGIN_LINK_CREATED', 'User', targetUserId, {
-      ip: meta?.ip,
-      reason,
-      meta: {
-        linkId: link.id,
-        impersonationId: impersonation.id,
-        expiresAt: expiresAt.toISOString(),
-        singleUse,
-        minutes,
-      },
-    });
-
-    return {
-      id: link.id,
-      loginUrl,
-      expiresAt: expiresAt.toISOString(),
-      singleUse,
-      status: 'ACTIVE',
-      createdBy: adminId,
-    };
-  }
-
-  async revokeLoginLink(adminId: string, linkId: string, ip?: string) {
-    const link = await this.prisma.userLoginLink.findUnique({
-      where: { id: linkId },
-    });
-    if (!link) throw new NotFoundException('Login link not found');
-    if (link.revokedAt) return { id: link.id, status: 'REVOKED' };
-    const updated = await this.prisma.userLoginLink.update({
-      where: { id: linkId },
-      data: { revokedAt: new Date() },
-    });
-    await this.prisma.impersonationSession.updateMany({
-      where: { tokenHash: link.tokenHash, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-    await this.audit(adminId, 'LOGIN_LINK_REVOKED', 'User', link.targetUserId, {
-      ip,
-      meta: { linkId },
-    });
-    return { id: updated.id, status: 'REVOKED' };
-  }
-
-  async listLoginLinks(userId: string) {
-    const links = await this.prisma.userLoginLink.findMany({
-      where: { targetUserId: userId },
-      orderBy: { createdAt: 'desc' },
-      take: 20,
-      include: { admin: { select: { id: true, email: true } } },
-    });
-    const now = Date.now();
-    return links.map((l) => {
-      let status = 'ACTIVE';
-      if (l.revokedAt) status = 'REVOKED';
-      else if (l.usedAt) status = 'USED';
-      else if (l.expiresAt.getTime() < now) status = 'EXPIRED';
-      return {
-        id: l.id,
-        status,
-        singleUse: l.singleUse,
-        reason: l.reason,
-        expiresAt: l.expiresAt.toISOString(),
-        usedAt: l.usedAt?.toISOString() ?? null,
-        revokedAt: l.revokedAt?.toISOString() ?? null,
-        createdAt: l.createdAt.toISOString(),
-        createdBy: l.admin.email ?? l.adminId,
-      };
-    });
   }
 
   async listDrivers() {
@@ -5460,16 +5267,28 @@ export class AdminOpsService {
           });
         }
       } else if (dto.channel === 'email' && u.email) {
+        let delivered = false;
+        try {
+          delivered =
+            (await this.email?.sendTemplate(
+              dto.templateKey ?? 'admin_broadcast',
+              u.email,
+              dto.title,
+              broadcastEmailHtml(dto.title, dto.body),
+            )) === true;
+        } catch {
+          delivered = false;
+        }
         try {
           await this.notifications.logDelivery({
             userId: u.id,
             channel: 'email',
             title: dto.title,
             body: dto.body,
-            status: 'sent',
+            status: delivered ? 'sent' : 'failed',
             templateKey: dto.templateKey,
           });
-          sent += 1;
+          if (delivered) sent += 1;
         } catch {
           await this.notifications.logDelivery({
             userId: u.id,
@@ -6137,6 +5956,14 @@ export class AdminOpsService {
       );
     }
   }
+}
+
+function broadcastEmailHtml(title: string, body: string): string {
+  const paras = body
+    .split(/\n{2,}/)
+    .map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
+    .join('');
+  return `<h2>${escapeHtml(title)}</h2>${paras}`;
 }
 
 function round2(n: number) {

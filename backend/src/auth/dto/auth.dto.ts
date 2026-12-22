@@ -144,16 +144,6 @@ export class AdminTotpDisableDto {
   password!: string;
 }
 
-export class ConsumeImpersonationDto {
-  @IsString()
-  @MinLength(16)
-  token!: string;
-
-  @IsOptional()
-  @IsIn(['PASSENGER', 'DRIVER'])
-  asRole?: 'PASSENGER' | 'DRIVER';
-}
-
 export class OAuthGoogleDto {
   /** Google GIS credential (ID token). Required unless local mock fields are sent. */
   @ValidateIf((o: OAuthGoogleDto) => !o.email)

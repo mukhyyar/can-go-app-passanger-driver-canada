@@ -14,14 +14,6 @@ export type Place = {
 export type Tokens = {
   accessToken: string;
   refreshToken: string | null;
-  adminUrl?: string;
-  impersonation?: {
-    enabled?: boolean;
-    by?: string;
-    sessionId?: string;
-    readOnly?: boolean;
-    expiresAt?: string;
-  };
 };
 
 export type AuthUser = {
@@ -32,13 +24,6 @@ export type AuthUser = {
   role?: string;
   passenger?: { fullName?: string; isVip?: boolean } | null;
   driver?: { fullName?: string } | null;
-  impersonation?: {
-    enabled: boolean;
-    by?: string;
-    sessionId?: string;
-    readOnly: boolean;
-    expiresAt?: string;
-  };
 };
 
 export type ChildSeats = {

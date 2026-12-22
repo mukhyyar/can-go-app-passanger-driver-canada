@@ -20,6 +20,7 @@ import {
   type KycWorkspace,
   type UploadSource,
 } from '../../lib/kyc';
+import { humanize } from '../../lib/format';
 
 export function ConfirmDialog({
   title,
@@ -269,7 +270,7 @@ export function RequestChangesDialog({
             <input type="checkbox" checked={Boolean(selected[d.id])} onChange={() => toggle(d.id)} />
             <span>
               <strong>{d.label || DOC_TYPE_LABELS[d.docType as DocType] || d.docType}</strong>
-              <span className="muted"> {d.status}</span>
+              <span className="muted"> {humanize(d.status)}</span>
             </span>
             {selected[d.id] && (
               <select

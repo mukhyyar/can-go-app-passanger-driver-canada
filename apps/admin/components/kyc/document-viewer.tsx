@@ -17,6 +17,7 @@ import { useKycDocumentContent } from '../../hooks/use-kyc-document-content';
 import { KycActionMenu } from './action-menu';
 import { InlineEditField } from './dialogs';
 import { KycStatusBadge } from './status';
+import { humanize } from '../../lib/format';
 
 export type DocViewerActions = {
   onApprove: () => void;
@@ -323,7 +324,7 @@ export function DocumentViewer({
                     </span>
                     <span className="muted">{formatWhen(v.createdAt)}</span>
                     <span className="muted">{sourceLabel(v.uploadSource)}</span>
-                    <span className="muted">{v.status}</span>
+                    <span className="muted">{humanize(v.status)}</span>
                   </button>
                 </li>
               ))}

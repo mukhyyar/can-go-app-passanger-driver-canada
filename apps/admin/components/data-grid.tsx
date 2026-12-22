@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useDismiss } from '../lib/use-dismiss';
+import { humanize } from '../lib/format';
 import { Empty } from './ui';
 import {
   type ColFilter,
@@ -185,14 +187,12 @@ export function DataGrid({
     });
   }, [persistKey, density, pageSize, hidden, widths, prefsReady]);
 
-  useEffect(() => {
-    function close(e: MouseEvent) {
-      if (!menu) return;
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setMenu(null);
-    }
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, [menu]);
+  // Attached to whichever dropdown is open (button and panel together).
+  const menuRef = useRef<HTMLElement | null>(null);
+  const attachMenu = (el: HTMLElement | null) => {
+    if (el) menuRef.current = el;
+  };
+  useDismiss(menuRef, menu !== null, () => setMenu(null));
 
   useEffect(() => {
     function move(e: MouseEvent) {
@@ -322,7 +322,7 @@ export function DataGrid({
           >
             Filters{activeFilters.length > 0 ? ` (${activeFilters.length})` : ''}
           </button>
-          <div className="dg-menu-anchor">
+          <div className="dg-menu-anchor" ref={menu?.kind === 'density' ? attachMenu : undefined}>
             <button type="button" className="btn ghost sm" onClick={() => setMenu(menu?.kind === 'density' ? null : { kind: 'density' })}>
               Density
             </button>
@@ -336,7 +336,7 @@ export function DataGrid({
               </div>
             )}
           </div>
-          <div className="dg-menu-anchor">
+          <div className="dg-menu-anchor" ref={menu?.kind === 'cols' ? attachMenu : undefined}>
             <button type="button" className="btn ghost sm" onClick={() => setMenu(menu?.kind === 'cols' ? null : { kind: 'cols' })}>
               Columns
             </button>
@@ -456,6 +456,7 @@ export function DataGrid({
                   return (
                     <th
                       key={c.key}
+                      ref={menu?.kind === 'filter' && menu.key === c.key ? attachMenu : undefined}
                       className={`${ci === 0 ? 'dg-sticky-col' : ''} ${filterActive(filters[c.key]) ? 'dg-filtered' : ''}`}
                       style={{ width: w, minWidth: minW, textAlign: c.align }}
                     >
@@ -639,7 +640,7 @@ export function DataGrid({
 function displayCell(v: unknown) {
   if (v == null || v === '') return '—';
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
-  return String(v);
+  return humanize(String(v));
 }
 
 function defaultMinWidth(type: ColType) {

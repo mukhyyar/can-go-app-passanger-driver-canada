@@ -1,16 +1,28 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
-import { api, hasPermission } from '../lib/api';
+import { useDismiss } from '../lib/use-dismiss';
+import { useRef, useEffect, useState } from 'react';
+import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 
 type Live = Record<string, number>;
 
+/** What each count means and where it leads. Keys match /admin/notices. */
+const ITEMS = [
+  { key: 'pendingKyc', href: '/kyc', label: 'Drivers pending KYC' },
+  { key: 'slaBreached', href: '/cases', label: 'Support cases past SLA' },
+  { key: 'failedPayments', href: '/payments', label: 'Failed payments' },
+  { key: 'vipPending', href: '/vip', label: 'VIP requests' },
+  { key: 'ratingsReview', href: '/ratings', label: 'Ratings to review' },
+] as const;
+
 export function DriverNotices() {
-  const { token, me } = useAuth();
-  const canView = Boolean(token) && hasPermission(me?.permissions, 'dashboard.view');
+  const { token } = useAuth();
+  const canView = Boolean(token);
   const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  useDismiss(wrapRef, open, () => setOpen(false));
   const [live, setLive] = useState<Live | null>(null);
 
   useEffect(() => {
@@ -21,9 +33,9 @@ export function DriverNotices() {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         return;
       }
-      api<{ live: Live }>('/admin/dashboard/kpis?range=today')
+      api<Live>('/admin/notices')
         .then((d) => {
-          if (active) setLive(d.live);
+          if (active) setLive(d);
         })
         .catch(() => undefined);
     }
@@ -42,19 +54,17 @@ export function DriverNotices() {
     };
   }, [canView]);
 
-  const items = [
-    { href: '/kyc', label: 'Drivers pending KYC', value: live?.pendingKyc ?? 0 },
-    { href: '/notifications?channel=push', label: 'Notify drivers', value: live?.onlineDrivers ?? 0 },
-    { href: '/drivers', label: 'Drivers on trip', value: live?.inProgress ?? 0 },
-    { href: '/drivers', label: 'Online now', value: live?.onlineDrivers ?? 0 },
-    { href: '/notifications', label: 'Ratings to review', value: live?.ratingsReview ?? 0 },
-  ];
-  const alert = items.some((i) => i.value > 0);
-  const badge = (live?.pendingKyc ?? 0) + (live?.ratingsReview ?? 0);
+  // Only what the API returned: items this admin cannot open are absent.
+  const items = ITEMS.filter((i) => live && i.key in live).map((i) => ({
+    ...i,
+    value: live?.[i.key] ?? 0,
+  }));
+  const badge = items.reduce((n, i) => n + i.value, 0);
+  const alert = badge > 0;
 
   return (
-    <div className="notice-wrap">
-      <button className="notice-btn" onClick={() => setOpen((o) => !o)} aria-label="Driver notifications">
+    <div className="notice-wrap" ref={wrapRef}>
+      <button className="notice-btn" onClick={() => setOpen((o) => !o)} aria-label="Notifications">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
           <path d="M13.7 21a2 2 0 01-3.4 0" />
@@ -64,9 +74,12 @@ export function DriverNotices() {
       </button>
       {open && (
         <div className="notice-drop">
-          <p className="muted" style={{ padding: '6px 10px', margin: 0 }}>Driver desk</p>
+          <p className="muted" style={{ padding: '6px 10px', margin: 0 }}>Needs attention</p>
+          {items.length === 0 && (
+            <p className="muted" style={{ padding: '6px 10px', margin: 0 }}>Nothing to show.</p>
+          )}
           {items.map((i) => (
-            <Link key={i.href + i.label} href={i.href} onClick={() => setOpen(false)}>
+            <Link key={i.key} href={i.href} onClick={() => setOpen(false)}>
               <span>{i.label}</span>
               <strong>{i.value}</strong>
             </Link>

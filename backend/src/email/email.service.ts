@@ -79,13 +79,13 @@ export class EmailService {
     subject: string,
     html: string,
     opts?: SendTemplateOptions,
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (!this.configService.get<boolean>('email.enabled')) {
-      return;
+      return false;
     }
     if (!to || to.endsWith('@anonymized.invalid')) {
       this.logger.debug(`Skipping email to ${to}`);
-      return;
+      return false;
     }
 
     if (opts?.eventId) {
@@ -93,7 +93,7 @@ export class EmailService {
         this.logger.debug(
           `Email ${templateId} for event ${opts.eventId} is currently in-flight. Skipping duplicate.`,
         );
-        return;
+        return false;
       }
       this.inFlightEventIds.add(opts.eventId);
 
@@ -115,7 +115,7 @@ export class EmailService {
             this.logger.debug(
               `Email ${templateId} for event ${opts.eventId} already sent.`,
             );
-            return;
+            return false;
           }
           // If failed recently (< 15 minutes ago), enforce cooldown to prevent tight retry loops
           const ageMs = Date.now() - new Date(prior.createdAt).getTime();
@@ -123,7 +123,7 @@ export class EmailService {
             this.logger.warn(
               `Email ${templateId} for event ${opts.eventId} failed ${Math.round(ageMs / 1000)}s ago. Cooldown active, skipping retry.`,
             );
-            return;
+            return false;
           }
         }
       } catch (err) {
@@ -139,6 +139,7 @@ export class EmailService {
       .replace(/\s+/g, ' ')
       .trim();
 
+    let delivered = false;
     try {
       let messageId: string | undefined;
       let attempt = 0;
@@ -166,6 +167,7 @@ export class EmailService {
           await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
         }
       }
+      delivered = true;
       this.logger.log(
         `Email sent successfully to ${to} (Message ID: ${messageId})`,
       );
@@ -266,6 +268,7 @@ export class EmailService {
         this.inFlightEventIds.delete(opts.eventId);
       }
     }
+    return delivered;
   }
 
   async sendEmail(

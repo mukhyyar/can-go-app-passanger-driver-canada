@@ -1,5 +1,7 @@
 'use client';
 
+import { humanize } from '../lib/format';
+
 export function Chip({
   children,
   tone = 'default',
@@ -13,7 +15,7 @@ export function Chip({
 }) {
   return (
     <span className={`chip ${tone === 'default' ? '' : tone}`} title={title} style={style}>
-      {children}
+      {typeof children === 'string' ? humanize(children) : children}
     </span>
   );
 }

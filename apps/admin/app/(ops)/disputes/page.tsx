@@ -8,6 +8,7 @@ import { useAuth } from '../../../lib/auth';
 import { DataGrid } from '../../../components/data-grid';
 import { StatusCell } from '../../../components/list-page';
 import { Chip, Drawer, Modal, statusTone } from '../../../components/ui';
+import { humanize } from '../../../lib/format';
 
 type AssigneeUser = {
   id: string;
@@ -550,7 +551,7 @@ function DisputesInner() {
               </div>
               <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                 <span>
-                  Current Status: <strong>{statusDialog.dispute.status}</strong>
+                  Current Status: <strong>{humanize(statusDialog.dispute.status)}</strong>
                 </span>
                 <span>
                   New Situation:{' '}

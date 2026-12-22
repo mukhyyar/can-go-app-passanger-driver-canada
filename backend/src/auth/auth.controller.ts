@@ -24,7 +24,6 @@ import {
   AdminTotpDisableDto,
   AdminChangePasswordDto,
   AdminTotpEnableDto,
-  ConsumeImpersonationDto,
   LoginDto,
   LogoutDto,
   OAuthAppleDto,
@@ -230,19 +229,6 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   deleteAvatar(@CurrentUser() user: AuthUser) {
     return this.auth.deleteAvatar(user.id);
-  }
-
-  @Post('impersonation/consume')
-  @Throttle({ default: { limit: 20, ttl: 60000 } })
-  consumeImpersonation(
-    @Body() dto: ConsumeImpersonationDto,
-    @Req() req: { ip?: string; headers: Record<string, string> },
-  ) {
-    return this.auth.consumeImpersonation(dto.token, {
-      ip: req.ip,
-      userAgent: req.headers['user-agent'],
-      asRole: dto.asRole,
-    });
   }
 
   @Post('impersonation/end')

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { api } from '../../lib/api';
 import { shortId } from '../../lib/users';
 import { Chip, Modal, money, statusTone, when } from '../ui';
+import { humanize } from '../../lib/format';
 
 export type PaymentDetail = {
   id: string;
@@ -398,7 +399,7 @@ export function PaymentWorkspace({
             background: 'rgba(217, 119, 6, 0.06)',
           }}
         >
-          <strong>Payment not captured ({data.status})</strong> — $0.00 earnings recognized. The
+          <strong>Payment not captured ({humanize(data.status)})</strong> — $0.00 earnings recognized. The
           money waterfall below shows quoted ride pricing only.
         </div>
       )}

@@ -202,6 +202,29 @@ describe('kyc-ops.logic', () => {
     );
   });
 
+  it('words the licence expiry check by its outcome', () => {
+    const run = (expiresAt?: Date) =>
+      buildVerificationChecks({
+        docs: [{ docType: 'license', status: 'APPROVED', expiresAt }],
+        now: new Date('2026-12-22T12:00:00Z'),
+      }).find((c) => c.id === 'licence_not_expired')!;
+
+    expect(run(new Date('2026-09-22T12:00:00Z'))).toMatchObject({
+      label: 'Licence has expired',
+      result: 'fail',
+      detail: '91 days ago',
+    });
+    expect(run(new Date('2027-03-22T12:00:00Z'))).toMatchObject({
+      label: 'Licence is not expired',
+      result: 'pass',
+      detail: 'Expires in 90 days',
+    });
+    expect(run(undefined)).toMatchObject({
+      label: 'Licence expiry date',
+      result: 'unavailable',
+    });
+  });
+
   it('formats driver short ids and averages', () => {
     expect(driverShortId('clxyz000348abcdef')).toMatch(/^DRV-/);
     expect(averageMs([])).toBeNull();

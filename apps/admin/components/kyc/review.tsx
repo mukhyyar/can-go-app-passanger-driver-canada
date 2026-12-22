@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { api, apiForm } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useToast } from '../toast';
-import { ImpersonateModal } from '../impersonate';
+import { ImpersonateModal, useCanLoginAs } from '../impersonate';
 import { KycActionMenu } from './action-menu';
 import {
   canPerm,
@@ -66,6 +66,7 @@ type DialogState =
 export function KycReviewWorkspace({ driverId }: { driverId: string }) {
   const router = useRouter();
   const { me } = useAuth();
+  const canLoginAs = useCanLoginAs();
   const toast = useToast();
   const decisionRef = useRef<NoteFocusHandle>(null);
   const [data, setData] = useState<KycWorkspace | null>(null);
@@ -386,7 +387,7 @@ export function KycReviewWorkspace({ driverId }: { driverId: string }) {
                 <button type="button" className="menu-item" onClick={() => { void copyText('User ID', data.userId); close(); }}>
                   Copy user ID
                 </button>
-                {canPerm(me?.permissions, 'users.impersonate') && (
+                {canLoginAs && (
                   <button
                     type="button"
                     className="menu-item"

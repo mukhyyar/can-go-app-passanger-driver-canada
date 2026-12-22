@@ -1,13 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDismiss } from '../../lib/use-dismiss';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, hasPermission } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useToast } from '../toast';
 import { EmptyState } from '../ui';
-import { ImpersonateModal, type ImpersonateRole } from '../impersonate';
+import { ImpersonateModal, useCanLoginAs, type ImpersonateRole } from '../impersonate';
 import { UserKpiStrip } from './kpi-strip';
 import { UserFilterDrawer } from './filter-drawer';
 import { UserPreviewDrawer } from './preview-drawer';
@@ -62,6 +63,8 @@ export function UsersWorkspace() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [views, setViews] = useState<SavedUserView[]>([]);
   const [viewsOpen, setViewsOpen] = useState(false);
+  const viewsRef = useRef<HTMLDivElement>(null);
+  useDismiss(viewsRef, viewsOpen, () => setViewsOpen(false));
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [preview, setPreview] = useState<UserListRow | null>(null);
   const [menu, setMenu] = useState<MenuState>(null);
@@ -85,7 +88,7 @@ export function UsersWorkspace() {
   const canCreate = hasPermission(me?.permissions, 'users.create');
   const canSuspend = hasPermission(me?.permissions, 'users.suspend');
   const canResetPassword = hasPermission(me?.permissions, 'users.reset_password');
-  const canImpersonate = hasPermission(me?.permissions, 'users.impersonate');
+  const canImpersonate = useCanLoginAs();
   const canRisk = hasPermission(me?.permissions, 'risk.act');
 
   useEffect(() => {
@@ -340,7 +343,7 @@ export function UsersWorkspace() {
           >
             Filters{chips.length ? ` (${chips.length})` : ''}
           </button>
-          <div className="users-views">
+          <div className="users-views" ref={viewsRef}>
             <button type="button" className="btn ghost sm" onClick={() => setViewsOpen((v) => !v)}>
               Saved views
             </button>

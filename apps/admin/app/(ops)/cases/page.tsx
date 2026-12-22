@@ -8,6 +8,7 @@ import { useAuth } from '../../../lib/auth';
 import { DataGrid } from '../../../components/data-grid';
 import { StatusCell } from '../../../components/list-page';
 import { Chip, Drawer, Modal, statusTone, when } from '../../../components/ui';
+import { humanize } from '../../../lib/format';
 
 type AssigneeUser = {
   id: string;
@@ -666,8 +667,8 @@ function CasesInner() {
                 {assignModalCase.title}
               </div>
               <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                <span>Type: <strong>{assignModalCase.type}</strong></span>
-                <span>Status: <strong>{assignModalCase.status}</strong></span>
+                <span>Type: <strong>{humanize(assignModalCase.type)}</strong></span>
+                <span>Status: <strong>{humanize(assignModalCase.status)}</strong></span>
                 <span>
                   Current Assignee:{' '}
                   <strong>{assignModalCase.assignee?.email || 'Unassigned'}</strong>

@@ -1,3 +1,5 @@
+import { label } from './format';
+
 export const DOC_TYPES = [
   'selfie',
   'license',
@@ -166,7 +168,7 @@ export function kycStatusLabel(status?: string | null): string {
     case 'SOFT_DELETED':
       return 'Deleted';
     default:
-      return status ? status.replace(/_/g, ' ') : '—';
+      return status ? label(status) : '—';
   }
 }
 
@@ -245,7 +247,7 @@ export function bytesLabel(n?: number | null): string {
 export function sourceLabel(source?: string | null): string {
   if (!source) return '—';
   if (source in UPLOAD_SOURCE_LABELS) return UPLOAD_SOURCE_LABELS[source as UploadSource];
-  return source.replace(/_/g, ' ');
+  return label(source);
 }
 
 export function validateUploadFile(file: File): string | null {

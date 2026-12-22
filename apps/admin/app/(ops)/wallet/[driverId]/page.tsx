@@ -7,6 +7,7 @@ import { api, hasPermission } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
 import { useToast } from '../../../../components/toast';
 import { Chip, statusTone, when } from '../../../../components/ui';
+import { humanize } from '../../../../lib/format';
 
 type WalletDetail = {
   driver: {
@@ -293,7 +294,7 @@ export default function DriverWalletDetailPage() {
               <tr key={e.id}>
                 <td>{when(e.createdAt)}</td>
                 <td>
-                  {e.type} / {e.direction}
+                  {humanize(e.type)} / {humanize(e.direction)}
                 </td>
                 <td>
                   {e.currency} {e.amount}

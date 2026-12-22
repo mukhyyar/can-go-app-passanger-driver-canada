@@ -34,7 +34,10 @@ import {
   PAYMENT_PROVIDER,
   type PaymentProvider,
 } from '../providers/payment/payment-provider.interface';
-import { StripeConnectService } from '../providers/stripe/stripe-connect.service';
+import {
+  isConnectAccountReady,
+  StripeConnectService,
+} from '../providers/stripe/stripe-connect.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PromoService } from '../cms/cms.service';
 import {
@@ -3900,9 +3903,11 @@ export class MarketplaceService {
     if (event.type === 'account.updated') {
       const rawObj = (event.raw as any)?.data?.object;
       if (rawObj?.id) {
-        const isComplete = Boolean(
-          rawObj.charges_enabled && rawObj.payouts_enabled,
-        );
+        const isComplete = isConnectAccountReady({
+          chargesEnabled: rawObj.charges_enabled,
+          payoutsEnabled: rawObj.payouts_enabled,
+          transfersActive: rawObj.capabilities?.transfers === 'active',
+        });
         const disabledReason = rawObj.requirements?.disabled_reason ?? null;
         const reqDue = [
           ...(rawObj.requirements?.currently_due ?? []),

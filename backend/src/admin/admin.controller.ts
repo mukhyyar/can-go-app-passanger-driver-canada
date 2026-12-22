@@ -38,8 +38,6 @@ import {
   BulkSuspendDto,
   CaseCreateDto,
   FareRuleDto,
-  ImpersonateDto,
-  LoginLinkDto,
   TemporaryAccessDto,
   RefundDto,
   ResetPasswordDto,
@@ -76,6 +74,12 @@ export class AdminOpsController {
     @Optional()
     private readonly temporaryAccess?: TemporaryAccessService,
   ) {}
+
+  /** Bell counts: any signed-in admin; each count is gated by its own permission. */
+  @Get('notices')
+  notices(@CurrentUser() user: AuthUser) {
+    return this.ops.adminNotices(user);
+  }
 
   @Get('dashboard/kpis')
   @UseInterceptors(MoneyRedactionInterceptor)
@@ -248,21 +252,6 @@ export class AdminOpsController {
     return this.ops.archiveUser(user.id, id, dto, req.ip);
   }
 
-  @Post('users/:id/impersonate')
-  @RequirePermission('users.impersonate')
-  impersonate(
-    @CurrentUser() user: AuthUser,
-    @Param('id') id: string,
-    @Body() dto: ImpersonateDto,
-    @Req() req: { ip?: string; headers: Record<string, string> },
-  ) {
-    return this.ops.issueImpersonation(user.id, id, dto, {
-      ip: req.ip,
-      userAgent: req.headers['user-agent'],
-      adminRole: user.role,
-    });
-  }
-
   @Get('users/:id/impersonations')
   @RequirePermission('users.impersonate')
   listImpersonations(@Param('id') id: string) {
@@ -349,33 +338,6 @@ export class AdminOpsController {
     @Req() req: { ip?: string },
   ) {
     return this.temporaryAccess!.revoke(user.id, grantId, { ip: req.ip });
-  }
-
-  @Get('users/:id/login-links')
-  @RequirePermission('users.impersonate')
-  listLoginLinks(@Param('id') id: string) {
-    return this.ops.listLoginLinks(id);
-  }
-
-  @Post('users/:id/login-links')
-  @RequirePermission('users.impersonate')
-  createLoginLink(
-    @CurrentUser() user: AuthUser,
-    @Param('id') id: string,
-    @Body() dto: LoginLinkDto,
-    @Req() req: { ip?: string },
-  ) {
-    return this.ops.issueLoginLink(user.id, id, dto, { ip: req.ip });
-  }
-
-  @Post('users/login-links/:linkId/revoke')
-  @RequirePermission('users.impersonate')
-  revokeLoginLink(
-    @CurrentUser() user: AuthUser,
-    @Param('linkId') linkId: string,
-    @Req() req: { ip?: string },
-  ) {
-    return this.ops.revokeLoginLink(user.id, linkId, req.ip);
   }
 
   @Get('drivers')

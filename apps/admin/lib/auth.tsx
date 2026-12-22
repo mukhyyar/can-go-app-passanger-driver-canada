@@ -27,7 +27,6 @@ export type Me = {
   adminName?: string | null;
   mustChangePassword?: boolean;
   twoFactorRequired?: boolean;
-  impersonation?: Tokens['impersonation'];
 };
 
 type AuthState = {
