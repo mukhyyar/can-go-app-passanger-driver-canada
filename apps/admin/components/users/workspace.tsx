@@ -20,6 +20,7 @@ import {
   KycBadge,
   RiskBadge,
   RoleBadge,
+  StripeTestBadge,
   UserAvatar,
   VerifyIcon,
 } from './badges';
@@ -357,7 +358,7 @@ export function UsersWorkspace() {
                     key={v.id}
                     type="button"
                     onClick={() => {
-                      setFilters(v.filters);
+                      setFilters({ ...DEFAULT_USER_FILTERS, ...v.filters });
                       setSearchInput(v.filters.q);
                       setViewsOpen(false);
                       setActiveKpi(null);
@@ -499,6 +500,7 @@ export function UsersWorkspace() {
                           {r.passengerProfile?.isVip ? ' · VIP' : ''}
                           {r.watchlisted ? ' · Watch' : ''}
                         </div>
+                        <StripeTestBadge isTest={r.isTestAccount} />
                       </div>
                     </div>
                   </td>

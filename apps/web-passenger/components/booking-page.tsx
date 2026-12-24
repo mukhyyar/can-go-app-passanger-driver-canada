@@ -18,6 +18,7 @@ import {
   searchAndResolvePlace,
   searchPlaces,
 } from '../lib/places';
+import { useVehicleClasses } from '../lib/use-vehicle-classes';
 import { DEFAULT_VEHICLE_IDS, VEHICLE_CLASSES } from '../lib/vehicles';
 import type { ChildSeats, Place, Ride, ServiceType } from '../lib/types';
 import { useAuth } from './auth-provider';
@@ -38,6 +39,7 @@ export function BookingPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { token } = useAuth();
+  const vehicleClasses = useVehicleClasses();
   const [authOpen, setAuthOpen] = useState(false);
 
   const [service, setService] = useState<ServiceType>('RIDE');
@@ -328,7 +330,7 @@ export function BookingPage() {
                 </small>
               </div>
               <div className="vehicle-grid">
-                {VEHICLE_CLASSES.map((vc) => {
+                {vehicleClasses.map((vc) => {
                   const on = vehicleIds.includes(vc.id);
                   return (
                     <button

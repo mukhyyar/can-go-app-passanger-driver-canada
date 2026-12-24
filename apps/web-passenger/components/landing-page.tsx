@@ -9,7 +9,8 @@ import {
   resolvePlaceDetails,
   searchPlaces,
 } from '../lib/places';
-import { VEHICLE_CLASSES, vehicleImage } from '../lib/vehicles';
+import { useVehicleClasses } from '../lib/use-vehicle-classes';
+import { vehicleImage } from '../lib/vehicles';
 import type { Place } from '../lib/types';
 import { AppDownloadSection } from './app-download-section';
 import { AuthModal } from './auth-modal';
@@ -67,6 +68,7 @@ const ROUTES = [
 ];
 
 export function LandingPage() {
+  const vehicleClasses = useVehicleClasses();
   const router = useRouter();
   const [authOpen, setAuthOpen] = useState(false);
   const [mode, setMode] = useState<Mode>('RIDE');
@@ -359,7 +361,7 @@ export function LandingPage() {
           From everyday Economy to Black SUV and Mini bus — tap a class to start a request.
         </p>
         <div className="class-row">
-          {VEHICLE_CLASSES.map((vc) => (
+          {vehicleClasses.map((vc) => (
             <Link
               key={vc.id}
               href={`/book?mode=RIDE&class=${vc.id}`}

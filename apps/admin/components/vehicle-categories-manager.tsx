@@ -34,7 +34,7 @@ const EMPTY_CATEGORY = {
   active: true,
 };
 
-export function VehicleCategoriesManager() {
+export function VehicleCategoriesManager({ onSaved }: { onSaved?: () => void }) {
   const { me } = useAuth();
   const canEdit = hasPermission(me?.permissions, 'pricing.edit');
   const [items, setItems] = useState<VehicleCategoryItem[]>([]);
@@ -80,6 +80,7 @@ export function VehicleCategoriesManager() {
       });
       setNewCat(EMPTY_CATEGORY);
       load();
+      onSaved?.();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -114,6 +115,7 @@ export function VehicleCategoriesManager() {
         }),
       });
       load();
+      onSaved?.();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -130,6 +132,7 @@ export function VehicleCategoriesManager() {
         method: 'DELETE',
       });
       load();
+      onSaved?.();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -161,7 +164,9 @@ export function VehicleCategoriesManager() {
             Configure the vehicle categories passengers can select as their
             preference when creating a ride enquiry (e.g., Economy, Comfort,
             Premium, SUV, 7-Seater / Minivan, Luxury Vehicle). All eligible
-            drivers can still view and submit offers on any enquiry.
+            drivers can still view and submit offers on any enquiry. The from
+            price is shown in the app and is the minimum fare for rides and
+            hourly bookings.
           </p>
         </div>
         <button className="btn ghost sm" onClick={load} disabled={loading}>
@@ -275,7 +280,7 @@ export function VehicleCategoriesManager() {
               <tr>
                 <th>Key</th>
                 <th>Display Name</th>
-                <th>From (CAD)</th>
+                <th>From price / minimum (CAD)</th>
                 <th>Max Seats</th>
                 <th>Bags</th>
                 <th>Seats Range</th>

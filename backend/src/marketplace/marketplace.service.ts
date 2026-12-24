@@ -44,6 +44,8 @@ import {
   asJson,
   PricingService,
   round2,
+  doubleForRoundTrip,
+  guidanceForVehicle,
   type PriceSnapshot,
 } from './pricing.service';
 import type {
@@ -136,9 +138,7 @@ export class MarketplaceService {
     const publishableKey =
       this.config
         .get<string>(
-          ride?.isTest
-            ? 'stripe.testPublishableKey'
-            : 'stripe.publishableKey',
+          ride?.isTest ? 'stripe.testPublishableKey' : 'stripe.publishableKey',
         )
         ?.trim() || null;
     const merchantId =
@@ -174,7 +174,7 @@ export class MarketplaceService {
       include: { passengerProfile: true },
     });
     const vip = passengerUser?.passengerProfile?.isVip === true;
-    const quote = await this.pricing.quote({
+    const quote = await this.pricing.quoteRide({
       serviceType: dto.serviceType,
       fromLat: dto.fromLat,
       fromLng: dto.fromLng,
@@ -200,20 +200,7 @@ export class MarketplaceService {
       isRoundTrip,
       legs: isRoundTrip ? 2 : 1,
     };
-    if (isRoundTrip) {
-      // Round-trip guidance covers both legs unless fare rules say otherwise.
-      const guidance = round2(quote.guidanceAmount * 2);
-      const minMul = quote.minBid / Math.max(quote.guidanceAmount, 0.01);
-      const maxMul = quote.maxBid / Math.max(quote.guidanceAmount, 0.01);
-      snapshot = {
-        ...snapshot,
-        distanceKm: round2(quote.distanceKm * 2),
-        durationMin: round2(quote.durationMin * 2),
-        guidanceAmount: guidance,
-        minBid: round2(guidance * minMul),
-        maxBid: round2(guidance * maxMul),
-      };
-    }
+    if (isRoundTrip) snapshot = doubleForRoundTrip(snapshot);
     if (promo) {
       // Terms only; the discount is taken off each offer's passenger total.
       snapshot = {
@@ -292,7 +279,7 @@ export class MarketplaceService {
       RideStatus.WAITING_FOR_OFFERS,
       'passenger',
       userId,
-      { action: 'createRide', quote: snapshot },
+      { action: 'createRide', quote: guidanceForVehicle(snapshot, null) },
     );
     await this.audit(userId, 'ride.create', 'Ride', ride.id, ip);
     void this.notifyDriversOfNewRequest(ride);
@@ -400,7 +387,7 @@ export class MarketplaceService {
     const vip = passengerUser?.passengerProfile?.isVip === true;
     const vehicleClass = vehicleClassIds[0] ?? '*';
     const currency = ride.currency;
-    const quote = await this.pricing.quote({
+    const quote = await this.pricing.quoteRide({
       serviceType: ride.serviceType,
       fromLat,
       fromLng,
@@ -421,19 +408,7 @@ export class MarketplaceService {
       isRoundTrip,
       legs: isRoundTrip ? 2 : 1,
     };
-    if (isRoundTrip) {
-      const guidance = round2(quote.guidanceAmount * 2);
-      const minMul = quote.minBid / Math.max(quote.guidanceAmount, 0.01);
-      const maxMul = quote.maxBid / Math.max(quote.guidanceAmount, 0.01);
-      snapshot = {
-        ...snapshot,
-        distanceKm: round2(quote.distanceKm * 2),
-        durationMin: round2(quote.durationMin * 2),
-        guidanceAmount: guidance,
-        minBid: round2(guidance * minMul),
-        maxBid: round2(guidance * maxMul),
-      };
-    }
+    if (isRoundTrip) snapshot = doubleForRoundTrip(snapshot);
     if (priorSnap.promo && typeof priorSnap.promo === 'object') {
       snapshot = {
         ...snapshot,
@@ -522,7 +497,7 @@ export class MarketplaceService {
       {
         action: 'updateRide',
         material,
-        quote: snapshot,
+        quote: guidanceForVehicle(snapshot, null),
         withdrawnOffers: material,
       },
     );
@@ -837,7 +812,17 @@ export class MarketplaceService {
       throw new ForbiddenException('Not allowed to view this ride');
     }
 
+    const driverId = user.driverProfile?.id;
+    const driverVehicleClass =
+      driverId && isOpenRequest && !isPassenger && !isAdmin
+        ? this.biddingClass(
+            ride.offers.filter((o) => o.driverId === driverId),
+            await this.defaultVehicleClass(driverId),
+          )
+        : null;
+
     return this.serializeRide(ride, {
+      driverVehicleClass,
       includeEvents: true,
       enrichOffers: isPassenger || isAdmin,
       showPin: isPassenger || isAdmin,
@@ -2109,9 +2094,12 @@ export class MarketplaceService {
       }
     }
 
+    const defaultClass = await this.defaultVehicleClass(driver.id);
     return Promise.all(
       filtered.map(async (r) => {
-        const serialized = await this.serializeRide(r);
+        const serialized = await this.serializeRide(r, {
+          driverVehicleClass: this.biddingClass(r.offers, defaultClass),
+        });
         // Always serialize offers — raw Prisma Decimals become JSON strings and
         // break Flutter `as num` casts, wiping the entire open-requests list.
         const myOffers = (r.offers ?? []).map((o) =>
@@ -2399,7 +2387,10 @@ export class MarketplaceService {
     );
     this.assertRequiredOptions(ride, selectedOptions);
 
-    const guidance = (ride.priceSnapshot ?? {}) as PriceSnapshot;
+    const guidance = guidanceForVehicle(
+      (ride.priceSnapshot ?? {}) as PriceSnapshot,
+      vehicle?.vehicleClass,
+    );
     if (!guidance.guidanceAmount) {
       throw new BadRequestException('Ride missing pricing guidance');
     }
@@ -2564,7 +2555,10 @@ export class MarketplaceService {
     );
     this.assertRequiredOptions(ride, selectedOptions);
 
-    const guidance = (ride.priceSnapshot ?? {}) as PriceSnapshot;
+    const guidance = guidanceForVehicle(
+      (ride.priceSnapshot ?? {}) as PriceSnapshot,
+      vehicle?.vehicleClass,
+    );
     const enquiryDiscount = computeEnquiryDiscountState(
       {
         status: ride.status,
@@ -3232,7 +3226,14 @@ export class MarketplaceService {
       await this.prisma.ride
         ?.update?.({
           where: { id: ride.id },
-          data: { priceSnapshot: snap },
+          // The request can reopen if payment fails, so keep the class rates.
+          data: {
+            priceSnapshot: {
+              ...snap,
+              classRates: (ride.priceSnapshot as PriceSnapshot | null)
+                ?.classRates,
+            },
+          },
         })
         ?.catch?.(() => null);
     }
@@ -5126,9 +5127,16 @@ export class MarketplaceService {
       showPin?: boolean;
       actorUserId?: string;
       isAdmin?: boolean;
+      /** Class of the viewing driver's vehicle, to show that vehicle's limits. */
+      driverVehicleClass?: string | null;
     },
   ) {
-    const snap = ride.priceSnapshot as PriceSnapshot | null | undefined;
+    const snap = ride.priceSnapshot
+      ? guidanceForVehicle(
+          ride.priceSnapshot as PriceSnapshot,
+          opts?.driverVehicleClass,
+        )
+      : null;
     const status = ride.status as RideStatus;
     const offerRows = Array.isArray(ride.offers)
       ? (ride.offers as Array<Record<string, unknown>>)
@@ -5279,7 +5287,7 @@ export class MarketplaceService {
       comment: isTerminal ? null : ride.comment,
       requiredOptions: ride.requiredOptions ?? [],
       currency: ride.currency,
-      priceSnapshot: ride.priceSnapshot,
+      priceSnapshot: snap,
       tipAmount: (snapObj?.tip ?? snapObj?.tipAmount ?? null) as number | null,
       pricingGuidance: snap
         ? {
@@ -5768,6 +5776,33 @@ export class MarketplaceService {
       effective = Math.min(effective, maxSec);
     }
     return effective;
+  }
+
+  /** Class of the vehicle a new bid uses unless the driver picks another. */
+  private async defaultVehicleClass(driverId: string): Promise<string | null> {
+    const vehicle = await this.prisma.vehicle.findFirst({
+      where: {
+        driverId,
+        isActive: true,
+        approvalStatus: 'APPROVED',
+        inspectionStatus: 'APPROVED',
+      },
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+      select: { vehicleClass: true },
+    });
+    return vehicle?.vehicleClass ?? null;
+  }
+
+  /** An open bid keeps the limits of the vehicle it was made with. */
+  private biddingClass(
+    ownOffers: Array<{
+      status: OfferStatus;
+      vehicle?: { vehicleClass: string } | null;
+    }>,
+    defaultClass: string | null,
+  ): string | null {
+    const active = ownOffers.find((o) => o.status === OfferStatus.ACTIVE);
+    return active?.vehicle?.vehicleClass ?? defaultClass;
   }
 
   private async requireEligibleVehicle(

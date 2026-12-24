@@ -122,6 +122,18 @@ export function UserFilterDrawer({
           </select>
         </label>
         <label>
+          <span>Stripe mode</span>
+          <select
+            className="field"
+            value={draft.stripeTest}
+            onChange={(e) => set('stripeTest', e.target.value as UsersFilters['stripeTest'])}
+          >
+            <option value="">Any</option>
+            <option value="true">Stripe test accounts</option>
+            <option value="false">Normal accounts</option>
+          </select>
+        </label>
+        <label>
           <span>Registered from</span>
           <input
             className="field"

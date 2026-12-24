@@ -1,5 +1,6 @@
 import { promoDiscountFor } from './promo.util';
 import { commissionRate } from './commission.util';
+import { OFFERED_SERVICE_TYPES } from './offered-services';
 import {
   BadRequestException,
   Inject,
@@ -7,7 +8,7 @@ import {
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type FareRule } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   MAPS_PROVIDER,
@@ -60,7 +61,81 @@ export type PriceSnapshot = {
   frozenAt?: string;
   ruleId?: string;
   priceBand?: 'competitive' | 'typical' | 'above_typical';
+  /**
+   * Rates per vehicle category, frozen on the ride so that later rule edits do
+   * not change it. Internal: never sent to the apps or copied onto offers.
+   */
+  classRates?: Record<string, ClassRate>;
 };
+
+/** The part of a quote that depends on the vehicle category. */
+export type ClassRate = Pick<
+  PriceSnapshot,
+  | 'vehicleClass'
+  | 'guidanceAmount'
+  | 'minBid'
+  | 'maxBid'
+  | 'minFare'
+  | 'baseFare'
+  | 'perKm'
+  | 'perMinute'
+  | 'perHour'
+  | 'platformCommissionPct'
+  | 'taxPct'
+  | 'ruleId'
+>;
+
+/** Older vehicle class names, mapped to the category that prices them. */
+const CLASS_ALIASES: Record<string, string> = {
+  sedan: 'economy',
+  'black suv': 'suv',
+  'suv (xl)': 'suv_xl',
+  minivan: 'van',
+  'minivan (xxl)': 'van',
+  '7-seater / minivan': 'van',
+  'mini bus': 'minibus',
+  'luxury vehicle': 'luxury',
+};
+
+/** The apps show the category "from" price for these, so it is the minimum. */
+const FROM_PRICE_SERVICES = new Set(['RIDE', 'PER_HOUR']);
+
+/** The ride's quote with the limits, commission and tax of one vehicle. */
+export function guidanceForVehicle<T extends PriceSnapshot>(
+  snapshot: T,
+  vehicleClass: string | null | undefined,
+): Omit<T, 'classRates'> {
+  const { classRates, ...rest } = snapshot;
+  if (!classRates || !vehicleClass) return rest;
+  const key = vehicleClass.toLowerCase().trim();
+  const rate =
+    classRates[key] ?? classRates[CLASS_ALIASES[key]] ?? classRates['*'];
+  return rate ? { ...rest, ...rate } : rest;
+}
+
+/** Round-trip guidance covers both legs. */
+export function doubleForRoundTrip<T extends PriceSnapshot>(quote: T): T {
+  const double = <R extends ClassRate>(rate: R): R => {
+    const guidance = round2(rate.guidanceAmount * 2);
+    const single = Math.max(rate.guidanceAmount, 0.01);
+    return {
+      ...rate,
+      guidanceAmount: guidance,
+      minBid: round2(guidance * (rate.minBid / single)),
+      maxBid: round2(guidance * (rate.maxBid / single)),
+    };
+  };
+  return {
+    ...double(quote),
+    distanceKm: round2(quote.distanceKm * 2),
+    durationMin: round2(quote.durationMin * 2),
+    ...(quote.classRates && {
+      classRates: Object.fromEntries(
+        Object.entries(quote.classRates).map(([k, r]) => [k, double(r)]),
+      ),
+    }),
+  };
+}
 
 export type VehicleCategoryConfig = {
   id: string;
@@ -488,6 +563,45 @@ export class PricingService implements OnModuleInit {
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
+  /** Quote for a ride request, with the rates of every vehicle category. */
+  async quoteRide(
+    input: Parameters<PricingService['quote']>[0],
+  ): Promise<PriceSnapshot> {
+    const quote = await this.quote(input);
+    const [rules, categories] = await Promise.all([
+      this.prisma.fareRule.findMany({
+        where: {
+          serviceType: input.serviceType,
+          currency: quote.currency,
+          isActive: true,
+        },
+      }),
+      this.prisma.catalogItem.findMany({
+        where: { serviceType: 'VEHICLE_CATEGORY' },
+        select: { slug: true, basePrice: true },
+      }),
+    ]);
+    const general = rules.find((r) => r.vehicleClass === '*');
+    if (!general || !OFFERED_SERVICE_TYPES.includes(input.serviceType)) {
+      return quote;
+    }
+    const classRates: Record<string, ClassRate> = {
+      '*': rateFor(general, '*', quote, input.vip),
+    };
+    for (const category of categories) {
+      const slug = category.slug.replace(/^vc-/, '');
+      const rule = rules.find((r) => r.vehicleClass === slug) ?? general;
+      classRates[slug] = rateFor(
+        rule,
+        slug,
+        quote,
+        input.vip,
+        Number(category.basePrice),
+      );
+    }
+    return { ...quote, classRates };
+  }
+
   async quote(input: {
     serviceType: string;
     fromLat: number;
@@ -528,7 +642,11 @@ export class PricingService implements OnModuleInit {
     const perKm = Number(rule.perKm);
     const perMinute = Number(rule.perMinute);
     const perHour = Number(rule.perHour);
-    const minFare = Number(rule.minFare);
+    const minFare = await this.minimumFare(
+      input.serviceType,
+      vehicleClass,
+      Number(rule.minFare),
+    );
 
     if (input.serviceType === 'RIDE' || input.serviceType === 'DELIVERY') {
       if (input.toLat == null || input.toLng == null) {
@@ -752,6 +870,22 @@ export class PricingService implements OnModuleInit {
     };
   }
 
+  /** The category "from" price where the apps show it, else the rule's own. */
+  private async minimumFare(
+    serviceType: string,
+    vehicleClass: string,
+    ruleMinimum: number,
+  ): Promise<number> {
+    if (vehicleClass === '*' || !FROM_PRICE_SERVICES.has(serviceType)) {
+      return ruleMinimum;
+    }
+    const category = await this.prisma.catalogItem.findFirst({
+      where: { serviceType: 'VEHICLE_CATEGORY', slug: `vc-${vehicleClass}` },
+      select: { basePrice: true },
+    });
+    return category ? Number(category.basePrice) : ruleMinimum;
+  }
+
   private async resolveRule(
     serviceType: string,
     vehicleClass: string,
@@ -771,6 +905,44 @@ export class PricingService implements OnModuleInit {
     }
     return fallback;
   }
+}
+
+/** One category's rates for a trip that has already been measured. */
+function rateFor(
+  rule: FareRule,
+  vehicleClass: string,
+  trip: PriceSnapshot,
+  vip?: boolean,
+  fromPrice?: number,
+): ClassRate {
+  const baseFare = Number(rule.baseFare);
+  const perKm = Number(rule.perKm);
+  const perMinute = Number(rule.perMinute);
+  const perHour = Number(rule.perHour);
+  const minFare =
+    fromPrice != null && FROM_PRICE_SERVICES.has(trip.serviceType)
+      ? fromPrice
+      : Number(rule.minFare);
+  const raw =
+    trip.serviceType === 'PER_HOUR'
+      ? (trip.hours ?? 1) * perHour
+      : baseFare + trip.distanceKm * perKm + trip.durationMin * perMinute;
+  let guidanceAmount = Math.max(minFare, round2(raw));
+  if (vip) guidanceAmount = round2(guidanceAmount * 1.15);
+  return {
+    vehicleClass,
+    guidanceAmount,
+    minBid: round2(guidanceAmount * Number(rule.minBidMultiplier)),
+    maxBid: round2(guidanceAmount * Number(rule.maxBidMultiplier)),
+    minFare,
+    baseFare,
+    perKm,
+    perMinute,
+    perHour,
+    platformCommissionPct: Number(rule.platformCommissionPct),
+    taxPct: Number(rule.taxPct),
+    ruleId: rule.id,
+  };
 }
 
 export function round2(n: number) {

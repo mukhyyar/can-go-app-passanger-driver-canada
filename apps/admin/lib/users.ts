@@ -20,6 +20,7 @@ export type UsersFilters = {
   watchlisted: '' | 'true' | 'false';
   vip: '' | 'true';
   hasOpenCase: '' | 'true';
+  stripeTest: '' | 'true' | 'false';
   registeredFrom: string;
   registeredTo: string;
   lastActiveFrom: string;
@@ -61,6 +62,7 @@ export type UserListRow = {
   hasDriverProfile?: boolean;
   roles?: string[];
   isSuspended: boolean;
+  isTestAccount?: boolean;
   createdAt: string;
   updatedAt?: string;
   displayName: string;
@@ -114,6 +116,7 @@ export const DEFAULT_USER_FILTERS: UsersFilters = {
   watchlisted: '',
   vip: '',
   hasOpenCase: '',
+  stripeTest: '',
   registeredFrom: '',
   registeredTo: '',
   lastActiveFrom: '',
@@ -139,6 +142,7 @@ export function usersQuery(f: UsersFilters): string {
   if (f.watchlisted) p.set('watchlisted', f.watchlisted);
   if (f.vip) p.set('vip', f.vip);
   if (f.hasOpenCase) p.set('hasOpenCase', f.hasOpenCase);
+  if (f.stripeTest) p.set('stripeTest', f.stripeTest);
   if (f.registeredFrom) p.set('registeredFrom', f.registeredFrom);
   if (f.registeredTo) p.set('registeredTo', f.registeredTo);
   if (f.lastActiveFrom) p.set('lastActiveFrom', f.lastActiveFrom);
@@ -161,6 +165,8 @@ export function activeUserFilterChips(f: UsersFilters): Array<{ key: string; lab
   if (f.watchlisted === 'true') chips.push({ key: 'watchlisted', label: 'Watchlisted' });
   if (f.vip === 'true') chips.push({ key: 'vip', label: 'VIP' });
   if (f.hasOpenCase === 'true') chips.push({ key: 'hasOpenCase', label: 'Open cases' });
+  if (f.stripeTest === 'true') chips.push({ key: 'stripeTest', label: 'Stripe test' });
+  if (f.stripeTest === 'false') chips.push({ key: 'stripeTest', label: 'Not Stripe test' });
   if (f.registeredFrom || f.registeredTo) {
     chips.push({
       key: 'registered',
@@ -186,6 +192,7 @@ export function clearChip(f: UsersFilters, key: string): UsersFilters {
   if (key === 'watchlisted') next.watchlisted = '';
   if (key === 'vip') next.vip = '';
   if (key === 'hasOpenCase') next.hasOpenCase = '';
+  if (key === 'stripeTest') next.stripeTest = '';
   if (key === 'registered') {
     next.registeredFrom = '';
     next.registeredTo = '';

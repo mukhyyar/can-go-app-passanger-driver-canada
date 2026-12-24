@@ -80,6 +80,24 @@ describe('AdminOpsService - user360 & listRides enhancements', () => {
     );
   });
 
+  describe('listUsers Stripe test filter', () => {
+    it.each([
+      ['true', { isTestAccount: true }],
+      ['false', { isTestAccount: false }],
+      [undefined, {}],
+    ])('stripeTest=%s', async (stripeTest, expected) => {
+      prisma.user.count = jest.fn().mockResolvedValue(0);
+      prisma.user.findMany = jest.fn().mockResolvedValue([]);
+
+      await service.listUsers({ stripeTest, page: 1 });
+
+      const args = prisma.user.findMany.mock.calls[0][0];
+      expect(args.where).toEqual(expected);
+      expect(args.select.isTestAccount).toBe(true);
+      expect(prisma.user.count).toHaveBeenCalledWith({ where: args.where });
+    });
+  });
+
   describe('user360 ride query', () => {
     it('queries driver rides including assigned, original, selectedOffer, and offers', async () => {
       prisma.user.findUnique.mockResolvedValue({

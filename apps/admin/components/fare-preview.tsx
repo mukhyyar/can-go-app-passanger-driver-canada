@@ -2,9 +2,9 @@
 
 import { useState } from 'react';
 import { money } from './ui';
-import { FarePayload, previewFare, serviceLabel, validateFare } from '../lib/fare';
+import { FarePayload, previewFare, validateFare } from '../lib/fare';
 
-export function FarePreview({ rule, onClose }: { rule: FarePayload; onClose: () => void }) {
+export function FarePreview({ rule }: { rule: FarePayload }) {
   const [trip, setTrip] = useState({ km: '10', minutes: '20', hours: '2' });
   const error = validateFare(rule);
   const byDistance = rule.serviceType === 'RIDE' || rule.serviceType === 'DELIVERY';
@@ -31,14 +31,7 @@ export function FarePreview({ rule, onClose }: { rule: FarePayload; onClose: () 
 
   return (
     <div className="panel" style={{ marginTop: 14 }}>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <strong>
-          Fare preview: {serviceLabel(rule.serviceType)}, class {rule.vehicleClass}
-        </strong>
-        <button className="btn ghost sm" onClick={onClose}>
-          Close
-        </button>
-      </div>
+      <strong>Fare preview</strong>
       {error ? (
         <p className="error">{error}</p>
       ) : (
@@ -60,8 +53,7 @@ export function FarePreview({ rule, onClose }: { rule: FarePayload; onClose: () 
             {money(result.commission, rule.currency)})
           </p>
           <p className="muted" style={{ margin: '4px 0', fontSize: 12 }}>
-            Excludes VIP uplift, return-trip and enquiry discounts. Uses the values currently typed
-            in the row, saved or not.
+            Excludes VIP uplift, return-trip and enquiry discounts.
           </p>
         </>
       )}

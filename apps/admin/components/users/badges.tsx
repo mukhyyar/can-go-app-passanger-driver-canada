@@ -166,6 +166,15 @@ export function AccountStatusBadge({
   return <Chip tone="ok">Active</Chip>;
 }
 
+export function StripeTestBadge({ isTest }: { isTest?: boolean }) {
+  if (!isTest) return null;
+  return (
+    <Chip tone="warn" title="Pays with Stripe test keys. Set when the account was created.">
+      Stripe test
+    </Chip>
+  );
+}
+
 export function KycBadge({ status }: { status?: string | null }) {
   if (!status) return <span className="muted">—</span>;
   return <Chip tone={kycStatusTone(status) as 'ok' | 'warn' | 'bad' | 'info' | 'action' | 'default'}>

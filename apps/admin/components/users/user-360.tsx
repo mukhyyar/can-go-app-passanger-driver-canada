@@ -19,6 +19,7 @@ import {
   KycBadge,
   RiskBadge,
   RoleBadge,
+  StripeTestBadge,
   UserAvatar,
   VerifyIcon,
 } from './badges';
@@ -331,6 +332,7 @@ export function User360Workspace() {
               />
               {isDriver ? <KycBadge status={String(drv.approvalStatus || '')} /> : null}
               <RiskBadge band={risk.band} />
+              <StripeTestBadge isTest={Boolean(user.isTestAccount)} />
               {Boolean(pax.isVip) && <Chip tone="warn">VIP</Chip>}
               {isDual && (
                 <Chip tone="action" title="Registered as Driver and Passenger with same email">

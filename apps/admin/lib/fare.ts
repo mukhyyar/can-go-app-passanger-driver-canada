@@ -29,6 +29,11 @@ export function usesField(serviceType: string, field: FareField) {
   return (SERVICE_FIELDS[serviceType] ?? []).includes(field);
 }
 
+/** The apps show each category's "from" price here, and it is the minimum fare. */
+export function usesFromPrice(serviceType: string) {
+  return serviceType === 'RIDE' || serviceType === 'PER_HOUR';
+}
+
 export function payloadFromRow(row: FareRow) {
   const num = (v: unknown, fallback = 0) =>
     v == null ? fallback : String(v).trim() === '' ? NaN : Number(v);
@@ -80,7 +85,7 @@ export function validateFare(p: FarePayload): string | null {
 /** Confirmation text shown before a rule goes live. */
 export function confirmMessage(p: FarePayload) {
   const lines = [
-    `Apply this ${serviceLabel(p.serviceType)} fare rule (class ${p.vehicleClass}) to new quotes?`,
+    `Apply this ${serviceLabel(p.serviceType)} fare rule (class ${p.vehicleClass}) to new requests?`,
   ];
   if (p.platformCommissionPct !== DEFAULT_COMMISSION_PCT) {
     lines.push(

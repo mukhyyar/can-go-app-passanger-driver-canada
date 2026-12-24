@@ -816,6 +816,7 @@ export class AdminOpsService {
     watchlisted?: string;
     vip?: string;
     hasOpenCase?: string;
+    stripeTest?: string;
     registeredFrom?: string;
     registeredTo?: string;
     lastActiveFrom?: string;
@@ -901,6 +902,12 @@ export class AdminOpsService {
 
     if (params.vip === 'true') {
       and.push({ passengerProfile: { isVip: true } });
+    }
+
+    if (params.stripeTest === 'true') {
+      where.isTestAccount = true;
+    } else if (params.stripeTest === 'false') {
+      where.isTestAccount = false;
     }
 
     if (params.hasOpenCase === 'true') {
@@ -1089,6 +1096,7 @@ export class AdminOpsService {
     watchlisted?: string;
     vip?: string;
     hasOpenCase?: string;
+    stripeTest?: string;
     registeredFrom?: string;
     registeredTo?: string;
     lastActiveFrom?: string;
@@ -1125,6 +1133,7 @@ export class AdminOpsService {
       phoneVerifiedAt: true,
       role: true,
       isSuspended: true,
+      isTestAccount: true,
       archivedAt: true,
       anonymizedAt: true,
       createdAt: true,

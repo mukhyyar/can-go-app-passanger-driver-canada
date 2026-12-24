@@ -8,6 +8,7 @@ import {
   KycBadge,
   RiskBadge,
   RoleBadge,
+  StripeTestBadge,
   UserAvatar,
   VerifyIcon,
 } from './badges';
@@ -86,6 +87,7 @@ export function UserPreviewDrawer({
             />
             {user.kycStatus ? <KycBadge status={user.kycStatus} /> : null}
             <RiskBadge band={user.riskBand} />
+            <StripeTestBadge isTest={user.isTestAccount} />
           </div>
         </div>
       </div>
