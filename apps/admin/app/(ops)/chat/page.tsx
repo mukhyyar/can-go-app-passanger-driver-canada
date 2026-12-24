@@ -25,7 +25,7 @@ function Inner() {
       </div>
       <ListPage
         title="Ride chats"
-        subtitle="Full passenger ↔ driver conversations (read-only)"
+        subtitle="Passenger ↔ driver conversations. Open one to join it."
         path={path}
         hrefFor={(row) => `/chat/${String(row.rideId)}`}
         columns={[

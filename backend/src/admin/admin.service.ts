@@ -16,6 +16,12 @@ import { Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AdminCreateUserDto } from './admin.dto';
 import {
+  canOpenCase,
+  holds,
+  ownCasesOnly,
+  type AdminActor,
+} from './case-access';
+import {
   DriverApprovalStatus,
   Prisma,
   RideStatus,
@@ -187,6 +193,32 @@ function parseDateBound(raw: string, bound: 'start' | 'end'): Date {
   return d;
 }
 
+const CASE_ASSIGNEE_WHERE: Prisma.UserWhereInput = {
+  isSuspended: false,
+  archivedAt: null,
+  OR: [
+    { role: UserRole.SUPER_ADMIN },
+    {
+      role: UserRole.ADMIN,
+      adminRole: { permissions: { some: { permission: 'cases.manage' } } },
+    },
+  ],
+};
+
+const CASE_PERSON_SELECT = {
+  id: true,
+  email: true,
+  role: true,
+  adminName: true,
+  adminRole: { select: { name: true } },
+} satisfies Prisma.UserSelect;
+
+/** Ride chat messages carry the sender's role in front of the text. */
+function chatText(raw: string) {
+  const tag = raw.match(/^<!--role:(PASSENGER|DRIVER|SUPPORT)-->/);
+  return { role: tag?.[1] ?? null, body: tag ? raw.slice(tag[0].length) : raw };
+}
+
 @Injectable()
 export class AdminOpsService {
   /** Totals and reports: leaves out test accounts and their rides. */
@@ -266,61 +298,6 @@ export class AdminOpsService {
   }
 
   // ---------- Dashboard ----------
-
-  /**
-   * Counts for the header bell. Each item is only queried and returned when the
-   * caller holds the permission for the page it links to.
-   */
-  async adminNotices(user: { role?: string; permissions?: string[] }) {
-    const perms = user.permissions ?? [];
-    const can = (p: string) =>
-      user.role === UserRole.SUPER_ADMIN ||
-      perms.includes('*') ||
-      perms.includes(p);
-    const out: Record<string, number> = {};
-    const jobs: Promise<void>[] = [];
-    const add = (key: string, perm: string, count: () => Promise<number>) => {
-      if (can(perm)) jobs.push(count().then((n) => void (out[key] = n)));
-    };
-    add('pendingKyc', 'kyc.view', () =>
-      this.reporting.driverProfile.count({
-        where: {
-          approvalStatus: {
-            in: [
-              DriverApprovalStatus.PENDING_KYC,
-              DriverApprovalStatus.IN_REVIEW,
-              DriverApprovalStatus.ACTION_REQUIRED,
-            ],
-          },
-        },
-      }),
-    );
-    add('slaBreached', 'cases.view', () =>
-      this.prisma.supportCase.count({
-        where: {
-          status: { not: SupportCaseStatus.RESOLVED },
-          slaDueAt: { lt: new Date() },
-        },
-      }),
-    );
-    add('failedPayments', 'payments.view', () =>
-      this.reporting.payment.count({
-        where: { status: { in: ['failed', 'FAILED'] } },
-      }),
-    );
-    add('vipPending', 'users.vip', () =>
-      this.reporting.passengerProfile.count({
-        where: { isVip: false, vipRequestedAt: { not: null } },
-      }),
-    );
-    add('ratingsReview', 'ratings.view', () =>
-      this.reporting.rating.count({
-        where: { moderationStatus: 'PENDING_REVIEW' },
-      }),
-    );
-    await Promise.all(jobs);
-    return out;
-  }
 
   async dashboardKpis(range = '30d', from?: string, to?: string) {
     const { start, end } = rangeStart(range, from, to);
@@ -4560,7 +4537,7 @@ export class AdminOpsService {
         passengerName: t.ride.passenger.fullName,
         driverName: t.ride.selectedOffer?.driver.fullName ?? null,
         messageCount: t._count.messages,
-        lastMessage: last?.body ?? null,
+        lastMessage: last ? chatText(last.body).body : null,
         lastMessageAt: last?.createdAt ?? t.createdAt,
         lastFlagged: flaggedInLast,
         createdAt: t.createdAt,
@@ -4587,6 +4564,7 @@ export class AdminOpsService {
         status: true,
         fromLabel: true,
         toLabel: true,
+        assignedDriverId: true,
         passenger: {
           select: {
             fullName: true,
@@ -4608,6 +4586,15 @@ export class AdminOpsService {
       },
     });
     if (!ride) throw new NotFoundException('Ride not found');
+    // Drivers assigned by the team have no selected offer.
+    const driver =
+      ride.selectedOffer?.driver ??
+      (ride.assignedDriverId
+        ? await this.prisma.driverProfile.findUnique({
+            where: { id: ride.assignedDriverId },
+            select: { fullName: true, userId: true },
+          })
+        : null);
 
     const thread = await this.prisma.chatThread.findUnique({
       where: { rideId },
@@ -4629,6 +4616,7 @@ export class AdminOpsService {
             id: true,
             role: true,
             email: true,
+            adminName: true,
             passengerProfile: { select: { fullName: true } },
             driverProfile: { select: { fullName: true } },
           },
@@ -4658,16 +4646,13 @@ export class AdminOpsService {
         name: ride.passenger.fullName,
         userId: ride.passenger.userId,
       },
-      driver: ride.selectedOffer
-        ? {
-            name: ride.selectedOffer.driver.fullName,
-            userId: ride.selectedOffer.driver.userId,
-          }
-        : null,
+      driver: driver ? { name: driver.fullName, userId: driver.userId } : null,
       threadId: thread?.id ?? null,
       messages: (thread?.messages ?? []).map((m) => {
         const s = senderMap.get(m.senderId);
+        const { role, body } = chatText(m.body);
         const name =
+          s?.adminName ||
           s?.passengerProfile?.fullName ||
           s?.driverProfile?.fullName ||
           s?.email ||
@@ -4676,8 +4661,8 @@ export class AdminOpsService {
           id: m.id,
           senderId: m.senderId,
           senderName: name,
-          senderRole: s?.role ?? null,
-          body: m.body,
+          senderRole: role ?? s?.role ?? null,
+          body,
           flagged: m.flagged,
           deletedAt: m.deletedAt,
           createdAt: m.createdAt,
@@ -4851,19 +4836,40 @@ export class AdminOpsService {
     });
   }
 
-  async listCases(params: {
-    queue?: string;
-    adminId?: string;
-    type?: SupportCaseType;
-  }) {
+  /** Internal notes only store the author's id. */
+  private async withNoteAuthors<
+    T extends { notes: Array<{ authorId: string }> },
+  >(rows: T[]) {
+    const ids = [
+      ...new Set(rows.flatMap((r) => r.notes.map((n) => n.authorId))),
+    ];
+    const authors = ids.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, adminName: true, email: true },
+        })
+      : [];
+    const names = new Map(authors.map((a) => [a.id, a.adminName || a.email]));
+    return rows.map((r) => ({
+      ...r,
+      notes: r.notes.map((n) => ({
+        ...n,
+        authorName: names.get(n.authorId) ?? null,
+      })),
+    }));
+  }
+
+  async listCases(
+    actor: AdminActor,
+    params: { queue?: string; type?: SupportCaseType },
+  ) {
     const where: Prisma.SupportCaseWhereInput = {};
     if (params.type) {
       where.type = params.type;
     }
     const q = params.queue;
     if (q === 'unassigned') where.assigneeId = null;
-    else if (q === 'assigned' && params.adminId)
-      where.assigneeId = params.adminId;
+    else if (q === 'assigned') where.assigneeId = actor.id;
     else if (q === 'pending') where.status = SupportCaseStatus.PENDING;
     else if (q === 'under_review')
       where.status = SupportCaseStatus.UNDER_REVIEW;
@@ -4899,7 +4905,7 @@ export class AdminOpsService {
       }
     }
     const caseInclude = {
-      assignee: { select: { id: true, email: true, role: true } },
+      assignee: { select: CASE_PERSON_SELECT },
       createdBy: { select: { id: true, email: true, role: true } },
       passenger: {
         select: {
@@ -4933,34 +4939,29 @@ export class AdminOpsService {
       notes: { orderBy: { createdAt: 'asc' as const }, take: 20 },
     };
 
-    return this.prisma.supportCase.findMany({
-      where,
+    const rows = await this.prisma.supportCase.findMany({
+      where: { ...where, ...ownCasesOnly(actor) },
       orderBy: { createdAt: 'desc' },
       take: 100,
       include: caseInclude,
     });
+    return this.withNoteAuthors(rows);
   }
 
+  /** Active team members whose role lets them work on a case. */
   async listCaseAssignees() {
     return this.prisma.user.findMany({
-      where: {
-        role: { in: [UserRole.ADMIN, UserRole.SUPER_ADMIN] },
-        isSuspended: false,
-      },
-      select: {
-        id: true,
-        email: true,
-        role: true,
-      },
+      where: CASE_ASSIGNEE_WHERE,
+      select: CASE_PERSON_SELECT,
       orderBy: { email: 'asc' },
     });
   }
 
-  async getCase(id: string) {
+  async getCase(actor: AdminActor, id: string) {
     const row = await this.prisma.supportCase.findUnique({
       where: { id },
       include: {
-        assignee: { select: { id: true, email: true, role: true } },
+        assignee: { select: CASE_PERSON_SELECT },
         createdBy: { select: { id: true, email: true, role: true } },
         passenger: {
           select: {
@@ -4994,12 +4995,14 @@ export class AdminOpsService {
         notes: { orderBy: { createdAt: 'asc' } },
       },
     });
-    if (!row) throw new NotFoundException('Case not found');
-    return row;
+    if (!row || !canOpenCase(actor, row)) {
+      throw new NotFoundException('Case not found');
+    }
+    return (await this.withNoteAuthors([row]))[0];
   }
 
   async createCase(
-    adminId: string,
+    actor: AdminActor,
     dto: {
       title: string;
       type?: SupportCaseType;
@@ -5017,7 +5020,11 @@ export class AdminOpsService {
       data: {
         title: dto.title,
         type: dto.type ?? SupportCaseType.GENERAL,
-        createdById: adminId,
+        createdById: actor.id,
+        // Someone who only sees their own cases keeps the ones they open.
+        ...(holds(actor, 'cases.view_all')
+          ? {}
+          : { assigneeId: actor.id, status: SupportCaseStatus.ASSIGNED }),
         passengerProfileId: dto.passengerProfileId,
         driverProfileId: dto.driverProfileId,
         rideId: dto.rideId,
@@ -5025,12 +5032,12 @@ export class AdminOpsService {
         slaDueAt,
       },
     });
-    await this.audit(adminId, 'CASE_CREATE', 'SupportCase', row.id);
+    await this.audit(actor.id, 'CASE_CREATE', 'SupportCase', row.id);
     return row;
   }
 
   async updateCase(
-    adminId: string,
+    actor: AdminActor,
     id: string,
     dto: {
       status?: SupportCaseStatus;
@@ -5039,7 +5046,28 @@ export class AdminOpsService {
     },
   ) {
     const before = await this.prisma.supportCase.findUnique({ where: { id } });
-    if (!before) throw new NotFoundException('Case not found');
+    if (!before || !canOpenCase(actor, before)) {
+      throw new NotFoundException('Case not found');
+    }
+    if (
+      dto.assigneeId !== undefined &&
+      (dto.assigneeId || null) !== (before.assigneeId ?? null)
+    ) {
+      if (!holds(actor, 'cases.assign')) {
+        throw new ForbiddenException('Your role cannot assign cases');
+      }
+      if (
+        dto.assigneeId &&
+        !(await this.prisma.user.findFirst({
+          where: { AND: [{ id: dto.assigneeId }, CASE_ASSIGNEE_WHERE] },
+          select: { id: true },
+        }))
+      ) {
+        throw new BadRequestException(
+          'This person is not active or their role cannot work on cases',
+        );
+      }
+    }
 
     let nextStatus = dto.status;
     if (!nextStatus) {
@@ -5065,17 +5093,20 @@ export class AdminOpsService {
     });
     if (dto.note && dto.note.trim()) {
       await this.prisma.supportCaseNote.create({
-        data: { caseId: id, authorId: adminId, body: dto.note.trim() },
+        data: { caseId: id, authorId: actor.id, body: dto.note.trim() },
       });
     }
-    await this.audit(adminId, 'CASE_UPDATE', 'SupportCase', id, {
+    if (row.assigneeId !== before.assigneeId) {
+      await this.noticeCaseAssigned(actor, row);
+    }
+    await this.audit(actor.id, 'CASE_UPDATE', 'SupportCase', id, {
       before,
       after: row,
     });
-    return this.prisma.supportCase.findUnique({
+    const updated = await this.prisma.supportCase.findUnique({
       where: { id },
       include: {
-        assignee: { select: { id: true, email: true, role: true } },
+        assignee: { select: CASE_PERSON_SELECT },
         createdBy: { select: { id: true, email: true, role: true } },
         passenger: {
           select: {
@@ -5107,6 +5138,35 @@ export class AdminOpsService {
           select: { id: true, amount: true, currency: true, status: true },
         },
         notes: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+    return updated && (await this.withNoteAuthors([updated]))[0];
+  }
+
+  /** Bell notice for the new assignee; earlier ones for this case are done. */
+  private async noticeCaseAssigned(
+    actor: AdminActor,
+    row: { id: string; title: string; assigneeId: string | null },
+  ) {
+    const templateKey = 'admin.case_assigned';
+    await this.prisma.notificationDelivery.updateMany({
+      where: {
+        templateKey,
+        readAt: null,
+        dataJson: { path: ['caseId'], equals: row.id },
+      },
+      data: { readAt: new Date() },
+    });
+    if (!row.assigneeId || row.assigneeId === actor.id) return;
+    await this.prisma.notificationDelivery.create({
+      data: {
+        userId: row.assigneeId,
+        channel: 'in_app',
+        templateKey,
+        title: `Case assigned to you: ${row.title}`,
+        body: `#CASE-${row.id.slice(-6).toUpperCase()}`,
+        dataJson: { caseId: row.id },
+        status: 'sent',
       },
     });
   }

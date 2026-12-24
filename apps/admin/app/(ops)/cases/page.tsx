@@ -5,23 +5,17 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import {
+  personName,
+  personRole,
+  useCaseAccess,
+  type AssigneeUser,
+  type CaseNote,
+} from '../../../lib/cases';
 import { DataGrid } from '../../../components/data-grid';
 import { StatusCell } from '../../../components/list-page';
 import { Chip, Drawer, Modal, statusTone, when } from '../../../components/ui';
 import { humanize } from '../../../lib/format';
-
-type AssigneeUser = {
-  id: string;
-  email: string;
-  role?: string;
-};
-
-type CaseNote = {
-  id: string;
-  authorId: string;
-  body: string;
-  createdAt: string;
-};
 
 type UserContact = {
   id: string;
@@ -107,8 +101,7 @@ function CasesInner() {
   const [err, setErr] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Assignee list for assignment modal
-  const [assignees, setAssignees] = useState<AssigneeUser[]>([]);
+  const { canAssign, seesAll, optionsFor } = useCaseAccess();
 
   // Action states
   const [assigningId, setAssigningId] = useState<string | null>(null);
@@ -135,26 +128,22 @@ function CasesInner() {
     load();
   }, [load]);
 
-  // Load assignable admin users
+  // A notification links straight to its case.
+  const linkedCase = sp.get('case');
   useEffect(() => {
+    if (!linkedCase) return;
     let cancelled = false;
-    api<AssigneeUser[]>('/admin/cases/assignees')
-      .then((data) => {
-        if (!cancelled && Array.isArray(data)) setAssignees(data);
+    api<SupportCaseItem>(`/admin/cases/${linkedCase}`)
+      .then((item) => {
+        if (!cancelled) setSelectedCase(item);
       })
-      .catch(() => {
-        api<AssigneeUser[]>('/admin/admin-users')
-          .then((data) => {
-            if (!cancelled && Array.isArray(data)) setAssignees(data);
-          })
-          .catch(() => {
-            /* ignore */
-          });
+      .catch((e) => {
+        if (!cancelled) setErr(e instanceof Error ? e.message : String(e));
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [linkedCase]);
 
   async function create() {
     if (!title.trim()) return;
@@ -289,14 +278,16 @@ function CasesInner() {
             Support Cases
           </h1>
           <p className="page-sub" style={{ margin: '4px 0 0', color: 'var(--muted)', fontSize: 13 }}>
-            Manage support requests, passenger/driver dispute investigations, and SLA workflows with full party context.
+            {seesAll
+              ? 'Manage support requests, passenger/driver dispute investigations, and SLA workflows with full party context.'
+              : 'Cases assigned to you.'}
           </p>
         </div>
       </div>
 
       {/* Interactive Queue Tabs */}
       <div className="tabs" style={{ marginBottom: 16 }}>
-        {QUEUE_TABS.map((tab) => {
+        {QUEUE_TABS.filter((t) => seesAll || (t.id !== 'unassigned' && t.id !== 'assigned')).map((tab) => {
           const isActive = queue === tab.id;
           return (
             <button
@@ -557,7 +548,7 @@ function CasesInner() {
             type: 'text',
             getValue: (r) => {
               const item = r as unknown as SupportCaseItem;
-              return item.assignee?.email || 'Unassigned';
+              return item.assignee ? `${personName(item.assignee)} ${item.assignee.email}` : 'Unassigned';
             },
             render: (r) => {
               const item = r as unknown as SupportCaseItem;
@@ -567,7 +558,7 @@ function CasesInner() {
                     <Chip tone="warn" style={{ fontWeight: 600, fontSize: 11 }}>
                       Unassigned
                     </Chip>
-                    {me?.id && (
+                    {me?.id && canAssign && (
                       <button
                         className="btn sm"
                         style={{ padding: '2px 6px', fontSize: 10 }}
@@ -598,9 +589,9 @@ function CasesInner() {
                       fontWeight: 700,
                     }}
                   >
-                    {item.assignee.email ? item.assignee.email.slice(0, 2).toUpperCase() : 'AD'}
+                    {personName(item.assignee).slice(0, 2).toUpperCase()}
                   </span>
-                  <span style={{ fontSize: 12 }}>{item.assignee.email}</span>
+                  <span style={{ fontSize: 12 }} title={item.assignee.email}>{personName(item.assignee)}</span>
                   {isMe && <Chip tone="ok" style={{ fontSize: 10, padding: '1px 5px' }}>You</Chip>}
                 </div>
               );
@@ -632,14 +623,16 @@ function CasesInner() {
               const item = r as unknown as SupportCaseItem;
               return (
                 <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
-                  <button
-                    className="btn ghost sm"
-                    style={{ padding: '4px 8px', fontSize: 11 }}
-                    type="button"
-                    onClick={() => openAssignModal(item)}
-                  >
-                    {item.assigneeId ? 'Reassign' : 'Assign'}
-                  </button>
+                  {canAssign && (
+                    <button
+                      className="btn ghost sm"
+                      style={{ padding: '4px 8px', fontSize: 11 }}
+                      type="button"
+                      onClick={() => openAssignModal(item)}
+                    >
+                      {item.assigneeId ? 'Reassign' : 'Assign'}
+                    </button>
+                  )}
                   <button
                     className="btn ghost sm"
                     style={{ padding: '4px 8px', fontSize: 11 }}
@@ -671,7 +664,7 @@ function CasesInner() {
                 <span>Status: <strong>{humanize(assignModalCase.status)}</strong></span>
                 <span>
                   Current Assignee:{' '}
-                  <strong>{assignModalCase.assignee?.email || 'Unassigned'}</strong>
+                  <strong>{assignModalCase.assignee ? personName(assignModalCase.assignee) : 'Unassigned'}</strong>
                 </span>
               </div>
             </div>
@@ -700,7 +693,7 @@ function CasesInner() {
             </div>
 
             <div>
-              <label className="label-xs">Assign to Administrator</label>
+              <label className="label-xs">Assign to</label>
               <select
                 className="field"
                 style={{ width: '100%' }}
@@ -708,9 +701,9 @@ function CasesInner() {
                 onChange={(e) => setTargetAssigneeId(e.target.value)}
               >
                 <option value="">-- Unassigned (Available in Pool) --</option>
-                {assignees.map((admin) => (
+                {optionsFor(assignModalCase.assignee).map((admin) => (
                   <option key={admin.id} value={admin.id}>
-                    {admin.email} {admin.role ? `(${admin.role})` : ''}
+                    {personName(admin)} ({personRole(admin)})
                     {me?.id === admin.id ? ' [You]' : ''}
                   </option>
                 ))}
@@ -995,12 +988,12 @@ function CasesInner() {
                         fontSize: 12,
                       }}
                     >
-                      {selectedCase.assignee.email.slice(0, 2).toUpperCase()}
+                      {personName(selectedCase.assignee).slice(0, 2).toUpperCase()}
                     </div>
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>{selectedCase.assignee.email}</div>
+                      <div style={{ fontWeight: 600, fontSize: 13 }}>{personName(selectedCase.assignee)}</div>
                       <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                        {selectedCase.assignee.role || 'Admin'}
+                        {personRole(selectedCase.assignee)}
                         {me?.id === selectedCase.assignee.id && ' · Assigned to You'}
                       </div>
                     </div>
@@ -1012,38 +1005,40 @@ function CasesInner() {
                   </div>
                 )}
 
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {me?.id && selectedCase.assigneeId !== me.id && (
+                {canAssign && (
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {me?.id && selectedCase.assigneeId !== me.id && (
+                      <button
+                        className="btn sm"
+                        style={{ fontSize: 11 }}
+                        type="button"
+                        disabled={assigningId === selectedCase.id}
+                        onClick={() => handleAssignToMe(selectedCase)}
+                      >
+                        {assigningId === selectedCase.id ? 'Assigning...' : 'Assign to me'}
+                      </button>
+                    )}
                     <button
-                      className="btn sm"
+                      className="btn ghost sm"
                       style={{ fontSize: 11 }}
                       type="button"
-                      disabled={assigningId === selectedCase.id}
-                      onClick={() => handleAssignToMe(selectedCase)}
+                      onClick={() => openAssignModal(selectedCase)}
                     >
-                      {assigningId === selectedCase.id ? 'Assigning...' : 'Assign to me'}
+                      {selectedCase.assigneeId ? 'Reassign...' : 'Assign...'}
                     </button>
-                  )}
-                  <button
-                    className="btn ghost sm"
-                    style={{ fontSize: 11 }}
-                    type="button"
-                    onClick={() => openAssignModal(selectedCase)}
-                  >
-                    {selectedCase.assigneeId ? 'Reassign...' : 'Assign...'}
-                  </button>
-                  {selectedCase.assigneeId && (
-                    <button
-                      className="btn ghost sm bad"
-                      style={{ fontSize: 11 }}
-                      type="button"
-                      disabled={assigningId === selectedCase.id}
-                      onClick={() => handleUnassign(selectedCase)}
-                    >
-                      Unassign
-                    </button>
-                  )}
-                </div>
+                    {selectedCase.assigneeId && (
+                      <button
+                        className="btn ghost sm bad"
+                        style={{ fontSize: 11 }}
+                        type="button"
+                        disabled={assigningId === selectedCase.id}
+                        onClick={() => handleUnassign(selectedCase)}
+                      >
+                        Unassign
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1099,7 +1094,7 @@ function CasesInner() {
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--muted)', fontSize: 11, marginBottom: 4 }}>
-                        <span>Author ID: {note.authorId}</span>
+                        <span>{note.authorName || note.authorId}</span>
                         <span>{when(note.createdAt)}</span>
                       </div>
                       <div style={{ whiteSpace: 'pre-wrap' }}>{note.body}</div>

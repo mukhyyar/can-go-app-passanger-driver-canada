@@ -220,6 +220,8 @@ model User {
   impersonationsTarget ImpersonationSession[] @relation("ImpersonationTarget")
   refundsRequested     Refund[]              @relation("RefundRequester")
   casesAssigned        SupportCase[]         @relation("CaseAssignee")
+  noticeReads          AdminNoticeRead[]
+  supportChats         SupportChat[]
   casesCreated         SupportCase[]         @relation("CaseCreator")
   riskFlags            RiskFlag[]
   watchlistEntries     WatchlistEntry[]      @relation("WatchlistUser")
@@ -816,6 +818,37 @@ model ChatThread {
   supportCases SupportCase[]
 }
 
+/// Private chat between one passenger or driver and the support team.
+model SupportChat {
+  id            String               @id @default(cuid())
+  userId        String
+  user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Which app the person uses it in: DRIVER or PASSENGER.
+  role          UserRole
+  /// Their latest message, while nobody from support has replied to it.
+  waitingSince  DateTime?
+  /// When they last had the chat open.
+  seenAt        DateTime?
+  lastMessageAt DateTime             @default(now())
+  createdAt     DateTime             @default(now())
+  messages      SupportChatMessage[]
+
+  @@unique([userId, role])
+  @@index([lastMessageAt])
+}
+
+model SupportChatMessage {
+  id          String      @id @default(cuid())
+  chatId      String
+  chat        SupportChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  senderId    String
+  fromSupport Boolean
+  body        String
+  createdAt   DateTime    @default(now())
+
+  @@index([chatId, createdAt])
+}
+
 model ChatMessage {
   id        String     @id @default(cuid())
   threadId  String
@@ -946,6 +979,17 @@ model NotificationDelivery {
 
   @@index([userId, createdAt])
   @@index([userId, readAt])
+}
+
+/// What an admin has opened from the bell. itemId "*" covers the whole kind.
+model AdminNoticeRead {
+  adminId String
+  admin   User     @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  kind    String
+  itemId  String
+  readAt  DateTime
+
+  @@id([adminId, kind, itemId])
 }
 
 /// Throwaway sign-in for one user's account. The user's own password is untouched.

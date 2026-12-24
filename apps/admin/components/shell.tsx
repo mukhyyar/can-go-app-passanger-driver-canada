@@ -31,6 +31,16 @@ export function Shell({ children }: { children: React.ReactNode }) {
     if (ready && token && needsSetup && path !== '/account') router.replace('/account');
   }, [ready, token, needsSetup, path, router]);
 
+  // Roles without the dashboard start on their cases, or the first page they have.
+  const perms = me?.permissions;
+  useEffect(() => {
+    if (!ready || !token || !me || needsSetup || path !== '/') return;
+    const can = (p: string) => hasPermission(perms, p);
+    if (can('dashboard.view')) return;
+    const home = can('cases.view') ? '/cases' : visibleNav(can)[0]?.items[0]?.tabs[0]?.href;
+    if (home) router.replace(home);
+  }, [ready, token, me, perms, needsSetup, path, router]);
+
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -46,7 +56,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
     return <p className="muted" style={{ padding: 24 }}>Loading ops…</p>;
   }
 
-  const perms = me?.permissions ?? [];
   const can = (p: string) => hasPermission(perms, p);
   const allowed = needsSetup ? [] : visibleNav(can);
   const current = activeItem(allowed, path);

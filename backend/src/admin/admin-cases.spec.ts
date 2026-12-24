@@ -11,7 +11,10 @@ jest.mock('@nestjs/jwt', () => ({
 }));
 
 import { AdminOpsService } from './admin.service';
+import { ROLE_SEEDS } from '../auth/permissions';
 import { SupportCaseStatus, SupportCaseType, UserRole } from '@prisma/client';
+
+const lead = (id = 'lead-1') => ({ id, role: UserRole.SUPER_ADMIN });
 
 describe('AdminOpsService - Support Case Management & Assignment', () => {
   let service: AdminOpsService;
@@ -31,10 +34,12 @@ describe('AdminOpsService - Support Case Management & Assignment', () => {
       user: {
         findMany: jest.fn().mockResolvedValue([]),
         findUnique: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue({ id: 'admin-1' }),
       },
       auditLog: {
         create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
       },
+      notificationDelivery: { create: jest.fn(), updateMany: jest.fn() },
     };
 
     const mockConfig = { get: jest.fn() } as any;
@@ -63,7 +68,7 @@ describe('AdminOpsService - Support Case Management & Assignment', () => {
 
   describe('listCases', () => {
     it('filters unassigned cases when queue=unassigned and includes contact relations', async () => {
-      await service.listCases({ queue: 'unassigned' });
+      await service.listCases(lead(), { queue: 'unassigned' });
       expect(prisma.supportCase.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { assigneeId: null },
@@ -92,7 +97,7 @@ describe('AdminOpsService - Support Case Management & Assignment', () => {
     });
 
     it('filters assigned to admin when queue=assigned and adminId is given', async () => {
-      await service.listCases({ queue: 'assigned', adminId: 'admin-123' });
+      await service.listCases(lead('admin-123'), { queue: 'assigned' });
       expect(prisma.supportCase.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { assigneeId: 'admin-123' },
@@ -101,7 +106,7 @@ describe('AdminOpsService - Support Case Management & Assignment', () => {
     });
 
     it('filters open cases when queue=open', async () => {
-      await service.listCases({ queue: 'open' });
+      await service.listCases(lead(), { queue: 'open' });
       expect(prisma.supportCase.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
@@ -121,7 +126,7 @@ describe('AdminOpsService - Support Case Management & Assignment', () => {
     });
 
     it('filters escalated cases when queue=escalated', async () => {
-      await service.listCases({ queue: 'escalated' });
+      await service.listCases(lead(), { queue: 'escalated' });
       expect(prisma.supportCase.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { status: SupportCaseStatus.ESCALATED },
@@ -131,30 +136,132 @@ describe('AdminOpsService - Support Case Management & Assignment', () => {
   });
 
   describe('listCaseAssignees', () => {
-    it('returns active admin and super admin users', async () => {
-      prisma.user.findMany.mockResolvedValue([
-        { id: 'admin-1', email: 'support@can-rides.ca', role: UserRole.ADMIN },
-        {
-          id: 'admin-2',
-          email: 'lead@can-rides.ca',
-          role: UserRole.SUPER_ADMIN,
-        },
-      ]);
-
-      const result = await service.listCaseAssignees();
-      expect(result).toHaveLength(2);
-      expect(prisma.user.findMany).toHaveBeenCalledWith({
-        where: {
-          role: { in: [UserRole.ADMIN, UserRole.SUPER_ADMIN] },
-          isSuspended: false,
-        },
-        select: {
-          id: true,
-          email: true,
-          role: true,
-        },
-        orderBy: { email: 'asc' },
+    it('offers only active people whose role can work on cases', async () => {
+      await service.listCaseAssignees();
+      const { where, select } = prisma.user.findMany.mock.calls[0][0];
+      expect(where).toEqual({
+        isSuspended: false,
+        archivedAt: null,
+        OR: [
+          { role: UserRole.SUPER_ADMIN },
+          {
+            role: UserRole.ADMIN,
+            adminRole: {
+              permissions: { some: { permission: 'cases.manage' } },
+            },
+          },
+        ],
       });
+      expect(select).toMatchObject({ adminName: true, adminRole: {} });
+    });
+  });
+
+  describe('Case Inspector', () => {
+    const seed = ROLE_SEEDS.find((r) => r.slug === 'case-inspector')!;
+    const inspector = {
+      id: 'insp-1',
+      role: UserRole.ADMIN,
+      permissions: [...seed.permissions],
+    };
+    const owned = {
+      id: 'case-1',
+      status: SupportCaseStatus.ASSIGNED,
+      assigneeId: 'insp-1',
+      notes: [{ id: 'n1', authorId: 'boss', body: 'Please call them' }],
+    };
+
+    it('has no right to see every case or to assign', () => {
+      expect(seed.permissions).toContain('cases.manage');
+      expect(seed.permissions).not.toContain('cases.view_all');
+      expect(seed.permissions).not.toContain('cases.assign');
+    });
+
+    it.each(['open', 'unassigned', 'all', 'resolved', undefined])(
+      'lists only their own cases in the %s queue',
+      async (queue) => {
+        await service.listCases(inspector, { queue });
+        expect(
+          prisma.supportCase.findMany.mock.calls[0][0].where.assigneeId,
+        ).toBe('insp-1');
+      },
+    );
+
+    it('cannot open or change a case assigned to someone else', async () => {
+      prisma.supportCase.findUnique.mockResolvedValue({
+        ...owned,
+        assigneeId: 'insp-2',
+      });
+      await expect(service.getCase(inspector, 'case-1')).rejects.toThrow(
+        'Case not found',
+      );
+      await expect(
+        service.updateCase(inspector, 'case-1', { note: 'hi' }),
+      ).rejects.toThrow('Case not found');
+      expect(prisma.supportCase.update).not.toHaveBeenCalled();
+      expect(prisma.supportCaseNote.create).not.toHaveBeenCalled();
+    });
+
+    it('can resolve and note their own case, but not hand it over', async () => {
+      prisma.supportCase.findUnique.mockResolvedValue(owned);
+      prisma.supportCase.update.mockResolvedValue(owned);
+      await service.updateCase(inspector, 'case-1', {
+        status: SupportCaseStatus.RESOLVED,
+        note: 'Refund agreed',
+      });
+      expect(prisma.supportCase.update).toHaveBeenCalledTimes(1);
+      expect(prisma.supportCaseNote.create).toHaveBeenCalledTimes(1);
+
+      for (const assigneeId of ['insp-2', null]) {
+        await expect(
+          service.updateCase(inspector, 'case-1', { assigneeId }),
+        ).rejects.toThrow('cannot assign');
+      }
+      expect(prisma.supportCase.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a case they open themselves', async () => {
+      prisma.supportCase.create.mockResolvedValue({ id: 'case-9' });
+      await service.createCase(inspector, { title: 'New' });
+      expect(prisma.supportCase.create.mock.calls[0][0].data).toMatchObject({
+        assigneeId: 'insp-1',
+        status: SupportCaseStatus.ASSIGNED,
+      });
+      await service.createCase(lead(), { title: 'New' });
+      expect(
+        prisma.supportCase.create.mock.calls[1][0].data,
+      ).not.toHaveProperty('assigneeId');
+    });
+
+    it('refuses to assign to someone who cannot work on cases', async () => {
+      prisma.supportCase.findUnique.mockResolvedValue(owned);
+      prisma.user.findFirst.mockResolvedValue(null);
+      await expect(
+        service.updateCase(lead(), 'case-1', { assigneeId: 'analyst-1' }),
+      ).rejects.toThrow('cannot work on cases');
+      expect(prisma.supportCase.update).not.toHaveBeenCalled();
+    });
+
+    it('shows who wrote each note', async () => {
+      prisma.supportCase.findUnique.mockResolvedValue(owned);
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'boss', adminName: 'Sam Lead', email: 'sam@example.com' },
+      ]);
+      const res = await service.getCase(inspector, 'case-1');
+      expect(res.notes[0].authorName).toBe('Sam Lead');
+    });
+
+    it('keeps full case access for the roles that had it', () => {
+      for (const r of ROLE_SEEDS.filter((x) => x.slug !== 'case-inspector')) {
+        const has = (p: string) => (r.permissions as string[]).includes(p);
+        expect([r.slug, has('cases.view_all')]).toEqual([
+          r.slug,
+          has('cases.view'),
+        ]);
+        expect([r.slug, has('cases.assign')]).toEqual([
+          r.slug,
+          has('cases.manage'),
+        ]);
+      }
     });
   });
 
@@ -182,20 +289,43 @@ describe('AdminOpsService - Support Case Management & Assignment', () => {
         notes: [],
       });
 
-      const res = await service.getCase('case-1');
+      const res = await service.getCase(lead(), 'case-1');
       expect(res.id).toBe('case-1');
       expect(res.ride.id).toBe('ride-1');
     });
 
     it('throws NotFoundException if case does not exist', async () => {
       prisma.supportCase.findUnique.mockResolvedValue(null);
-      await expect(service.getCase('missing')).rejects.toThrow(
+      await expect(service.getCase(lead(), 'missing')).rejects.toThrow(
         'Case not found',
       );
     });
   });
 
   describe('updateCase - assignment and status transitions', () => {
+    it('tells the new assignee, but not someone who takes a case themselves', async () => {
+      const before = { id: 'case-1', title: 'Rude driver', assigneeId: null };
+      prisma.supportCase.findUnique.mockResolvedValue({ ...before, notes: [] });
+      prisma.supportCase.update.mockResolvedValue({
+        ...before,
+        assigneeId: 'insp-1',
+      });
+      await service.updateCase(lead(), 'case-1', { assigneeId: 'insp-1' });
+      expect(prisma.notificationDelivery.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: 'insp-1',
+          templateKey: 'admin.case_assigned',
+          dataJson: { caseId: 'case-1' },
+        }),
+      });
+
+      prisma.notificationDelivery.create.mockClear();
+      await service.updateCase(lead('insp-1'), 'case-1', {
+        assigneeId: 'insp-1',
+      });
+      expect(prisma.notificationDelivery.create).not.toHaveBeenCalled();
+    });
+
     it('auto-transitions OPEN to ASSIGNED when assigning to an admin', async () => {
       prisma.supportCase.findUnique
         .mockResolvedValueOnce({
@@ -221,7 +351,7 @@ describe('AdminOpsService - Support Case Management & Assignment', () => {
         assigneeId: 'admin-1',
       });
 
-      const res = await service.updateCase('admin-curr', 'case-1', {
+      const res = await service.updateCase(lead('admin-curr'), 'case-1', {
         assigneeId: 'admin-1',
       });
 
@@ -258,7 +388,7 @@ describe('AdminOpsService - Support Case Management & Assignment', () => {
         assigneeId: null,
       });
 
-      const res = await service.updateCase('admin-curr', 'case-1', {
+      const res = await service.updateCase(lead('admin-curr'), 'case-1', {
         assigneeId: null,
       });
 
@@ -294,7 +424,7 @@ describe('AdminOpsService - Support Case Management & Assignment', () => {
         assigneeId: 'admin-1',
       });
 
-      await service.updateCase('admin-curr', 'case-1', {
+      await service.updateCase(lead('admin-curr'), 'case-1', {
         assigneeId: 'admin-1',
         status: SupportCaseStatus.ESCALATED,
       });
@@ -329,7 +459,7 @@ describe('AdminOpsService - Support Case Management & Assignment', () => {
         assigneeId: 'admin-1',
       });
 
-      await service.updateCase('admin-curr', 'case-1', {
+      await service.updateCase(lead('admin-curr'), 'case-1', {
         assigneeId: 'admin-1',
         note: 'Reassigning to tier 2',
       });

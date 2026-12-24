@@ -1,9 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { api } from '../../../../lib/api';
+import { api, hasPermission } from '../../../../lib/api';
+import { useAuth } from '../../../../lib/auth';
+import { usePoll } from '../../../../lib/use-poll';
+import { ReplyBox } from '../../../../components/reply-box';
+import { useToast } from '../../../../components/toast';
 import { Chip, statusTone, when } from '../../../../components/ui';
 
 type ChatMsg = {
@@ -23,8 +27,8 @@ type ThreadPayload = {
   status: string;
   fromLabel?: string;
   toLabel?: string;
-  passenger?: { name?: string };
-  driver?: { name?: string } | null;
+  passenger?: { name?: string; userId?: string };
+  driver?: { name?: string; userId?: string } | null;
   messages: ChatMsg[];
 };
 
@@ -33,13 +37,38 @@ export default function ChatThreadPage() {
   const [data, setData] = useState<ThreadPayload | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => {
-    api<ThreadPayload>(`/admin/chat/threads/${rideId}`)
-      .then(setData)
-      .catch((e) => setErr(e instanceof Error ? e.message : String(e)));
-  }, [rideId]);
+  const { me } = useAuth();
+  const toast = useToast();
+  const canReply = hasPermission(me?.permissions, 'chat.reply');
 
-  if (err) return <p className="err">{err}</p>;
+  const opened = useRef(false);
+  const load = useCallback(async () => {
+    try {
+      const refresh = opened.current ? '?refresh=1' : '';
+      setData(await api<ThreadPayload>(`/admin/chat/threads/${rideId}${refresh}`));
+      opened.current = true;
+      setErr(null);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  }, [rideId]);
+  usePoll(load, 5000);
+
+  async function send(body: string) {
+    try {
+      await api(`/admin/chat/threads/${rideId}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ body }),
+      });
+      await load();
+      return true;
+    } catch (e) {
+      toast.push(e instanceof Error ? e.message : String(e), 'bad');
+      return false;
+    }
+  }
+
+  if (err && !data) return <p className="err">{err}</p>;
   if (!data) return <p className="muted">Loading conversation…</p>;
 
   const passengerName = data.passenger?.name ?? 'Passenger';
@@ -116,6 +145,24 @@ export default function ChatThreadPage() {
           );
         })}
       </div>
+      {canReply && (
+        <div style={{ maxWidth: 720 }}>
+          <ReplyBox
+            placeholder={data.driver ? 'Message the passenger and the driver…' : 'Message the passenger…'}
+            onSend={send}
+          />
+          <p className="muted" style={{ fontSize: 12 }}>
+            {data.driver ? 'Both people on this ride see this message. ' : ''}To talk privately, message
+            {data.driver?.userId && (
+              <>
+                {' '}
+                <Link href={`/messages?role=DRIVER&user=${data.driver.userId}`}>the driver</Link> or
+              </>
+            )}{' '}
+            <Link href={`/messages?role=PASSENGER&user=${data.passenger?.userId}`}>the passenger</Link>.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

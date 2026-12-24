@@ -131,7 +131,11 @@ export class NotificationsController {
     for (const r of rows) {
       if (!this.matchesAppRole(r, appRole)) continue;
 
-      const data = (r.dataJson ?? {}) as Record<string, unknown>;
+      const data = { ...((r.dataJson ?? {}) as Record<string, unknown>) };
+      // The passenger app's list opens /ride/<rideId>; this lands on the chat.
+      if (data.rideId === 'support-passenger') {
+        data.rideId = 'support-passenger/chat';
+      }
       const eventId = data.eventId?.toString();
       const dedupeKey =
         eventId ||

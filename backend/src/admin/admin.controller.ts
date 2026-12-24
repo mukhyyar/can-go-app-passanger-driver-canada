@@ -75,12 +75,6 @@ export class AdminOpsController {
     private readonly temporaryAccess?: TemporaryAccessService,
   ) {}
 
-  /** Bell counts: any signed-in admin; each count is gated by its own permission. */
-  @Get('notices')
-  notices(@CurrentUser() user: AuthUser) {
-    return this.ops.adminNotices(user);
-  }
-
   @Get('dashboard/kpis')
   @UseInterceptors(MoneyRedactionInterceptor)
   @RequirePermission('dashboard.view')
@@ -878,12 +872,17 @@ export class AdminOpsController {
 
   @Get('chat/threads/:rideId')
   @RequirePermission('chat.view')
-  chatThread(@CurrentUser() user: AuthUser, @Param('rideId') rideId: string) {
-    return this.ops.getChatThreadByRide(rideId, user.id);
+  chatThread(
+    @CurrentUser() user: AuthUser,
+    @Param('rideId') rideId: string,
+    @Query('refresh') refresh?: string,
+  ) {
+    // The open page reloads every few seconds; only opening it is audited.
+    return this.ops.getChatThreadByRide(rideId, refresh ? undefined : user.id);
   }
 
   @Post('chat/threads/:rideId/messages')
-  @RequirePermission('chat.moderate')
+  @RequirePermission('chat.reply')
   sendChatMessage(
     @CurrentUser() user: AuthUser,
     @Param('rideId') rideId: string,
@@ -927,25 +926,25 @@ export class AdminOpsController {
     @Query('queue') queue?: string,
     @Query('type') type?: SupportCaseType,
   ) {
-    return this.ops.listCases({ queue, adminId: user.id, type });
+    return this.ops.listCases(user, { queue, type });
   }
 
   @Get('cases/assignees')
-  @RequirePermission('cases.view')
+  @RequirePermission('cases.assign')
   caseAssignees() {
     return this.ops.listCaseAssignees();
   }
 
   @Get('cases/:id')
   @RequirePermission('cases.view')
-  getCase(@Param('id') id: string) {
-    return this.ops.getCase(id);
+  getCase(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.ops.getCase(user, id);
   }
 
   @Post('cases')
   @RequirePermission('cases.manage')
   createCase(@CurrentUser() user: AuthUser, @Body() dto: CaseCreateDto) {
-    return this.ops.createCase(user.id, {
+    return this.ops.createCase(user, {
       ...dto,
       type: dto.type as SupportCaseType | undefined,
     });
@@ -963,7 +962,7 @@ export class AdminOpsController {
       note?: string;
     },
   ) {
-    return this.ops.updateCase(user.id, id, dto);
+    return this.ops.updateCase(user, id, dto);
   }
 
   @Get('notifications/templates')

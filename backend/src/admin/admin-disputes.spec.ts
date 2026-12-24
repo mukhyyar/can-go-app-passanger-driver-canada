@@ -11,7 +11,9 @@ jest.mock('@nestjs/jwt', () => ({
 }));
 
 import { AdminOpsService } from './admin.service';
-import { SupportCaseStatus, SupportCaseType } from '@prisma/client';
+import { SupportCaseStatus, SupportCaseType, UserRole } from '@prisma/client';
+
+const lead = (id = 'lead-1') => ({ id, role: UserRole.SUPER_ADMIN });
 
 describe('AdminOpsService - Dispute Situation Management', () => {
   let service: AdminOpsService;
@@ -62,7 +64,7 @@ describe('AdminOpsService - Dispute Situation Management', () => {
 
   describe('listCases with dispute type and situation queues', () => {
     it('filters by type=DISPUTE when type is provided', async () => {
-      await service.listCases({ type: SupportCaseType.DISPUTE });
+      await service.listCases(lead(), { type: SupportCaseType.DISPUTE });
       expect(prisma.supportCase.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({ type: SupportCaseType.DISPUTE }),
@@ -71,7 +73,7 @@ describe('AdminOpsService - Dispute Situation Management', () => {
     });
 
     it('filters pending disputes when queue=pending', async () => {
-      await service.listCases({
+      await service.listCases(lead(), {
         type: SupportCaseType.DISPUTE,
         queue: 'pending',
       });
@@ -86,7 +88,7 @@ describe('AdminOpsService - Dispute Situation Management', () => {
     });
 
     it('filters under review disputes when queue=under_review', async () => {
-      await service.listCases({
+      await service.listCases(lead(), {
         type: SupportCaseType.DISPUTE,
         queue: 'under_review',
       });
@@ -101,7 +103,7 @@ describe('AdminOpsService - Dispute Situation Management', () => {
     });
 
     it('filters legal hold disputes when queue=legal', async () => {
-      await service.listCases({
+      await service.listCases(lead(), {
         type: SupportCaseType.DISPUTE,
         queue: 'legal',
       });
@@ -116,7 +118,7 @@ describe('AdminOpsService - Dispute Situation Management', () => {
     });
 
     it('filters resolved and dismissed disputes when queue=resolved', async () => {
-      await service.listCases({
+      await service.listCases(lead(), {
         type: SupportCaseType.DISPUTE,
         queue: 'resolved',
       });
@@ -133,7 +135,10 @@ describe('AdminOpsService - Dispute Situation Management', () => {
     });
 
     it('returns all disputes without status filter when queue=all', async () => {
-      await service.listCases({ type: SupportCaseType.DISPUTE, queue: 'all' });
+      await service.listCases(lead(), {
+        type: SupportCaseType.DISPUTE,
+        queue: 'all',
+      });
       expect(prisma.supportCase.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
@@ -164,7 +169,7 @@ describe('AdminOpsService - Dispute Situation Management', () => {
         status: SupportCaseStatus.LEGAL_ISSUE,
       });
 
-      const updated = await service.updateCase('admin-1', 'case-disp-1', {
+      const updated = await service.updateCase(lead('admin-1'), 'case-disp-1', {
         status: SupportCaseStatus.LEGAL_ISSUE,
         note: 'Passenger filed police complaint',
       });
@@ -204,7 +209,7 @@ describe('AdminOpsService - Dispute Situation Management', () => {
         status: SupportCaseStatus.PENDING,
       });
 
-      const updated = await service.updateCase('admin-1', 'case-disp-2', {
+      const updated = await service.updateCase(lead('admin-1'), 'case-disp-2', {
         status: SupportCaseStatus.PENDING,
         note: 'Waiting for driver dashcam footage',
       });
@@ -231,7 +236,7 @@ describe('AdminOpsService - Dispute Situation Management', () => {
         status: SupportCaseStatus.RESOLVED,
       });
 
-      const updated = await service.updateCase('admin-1', 'case-disp-3', {
+      const updated = await service.updateCase(lead('admin-1'), 'case-disp-3', {
         status: SupportCaseStatus.RESOLVED,
         note: 'Partial refund issued and driver warned',
       });

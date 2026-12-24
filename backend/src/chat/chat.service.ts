@@ -252,12 +252,8 @@ export class ChatService {
 
     let roleTag = '';
     const normalizedRole = senderRole?.toUpperCase();
-    if (
-      isAdmin ||
-      normalizedRole === 'ADMIN' ||
-      normalizedRole === 'SUPER_ADMIN' ||
-      normalizedRole === 'SUPPORT'
-    ) {
+    // Only the team may speak as support, whatever role the client claims.
+    if (isAdmin) {
       roleTag = '<!--role:SUPPORT-->';
     } else if (normalizedRole === 'DRIVER') {
       roleTag = '<!--role:DRIVER-->';

@@ -124,6 +124,7 @@ export const NAV: NavGroup[] = [
         ],
       },
       page('Ratings', '/ratings', 'ratings.view'),
+      page('Live Chat', '/messages', 'chat.view'),
       page('Ride Chats', '/chat', 'chat.view'),
     ],
   },

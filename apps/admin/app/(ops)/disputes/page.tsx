@@ -5,23 +5,17 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import {
+  personName,
+  personRole,
+  useCaseAccess,
+  type AssigneeUser,
+  type CaseNote,
+} from '../../../lib/cases';
 import { DataGrid } from '../../../components/data-grid';
 import { StatusCell } from '../../../components/list-page';
 import { Chip, Drawer, Modal, statusTone } from '../../../components/ui';
 import { humanize } from '../../../lib/format';
-
-type AssigneeUser = {
-  id: string;
-  email: string;
-  role?: string;
-};
-
-type CaseNote = {
-  id: string;
-  authorId: string;
-  body: string;
-  createdAt: string;
-};
 
 type DisputeItem = {
   id: string;
@@ -82,8 +76,7 @@ function DisputesInner() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
-  // Assignee list for assignment modal
-  const [assignees, setAssignees] = useState<AssigneeUser[]>([]);
+  const { canAssign, seesAll, optionsFor } = useCaseAccess();
 
   // Action states
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -117,27 +110,6 @@ function DisputesInner() {
   useEffect(() => {
     load();
   }, [load]);
-
-  // Load assignable admin users
-  useEffect(() => {
-    let cancelled = false;
-    api<AssigneeUser[]>('/admin/cases/assignees')
-      .then((data) => {
-        if (!cancelled && Array.isArray(data)) setAssignees(data);
-      })
-      .catch(() => {
-        api<AssigneeUser[]>('/admin/admin-users')
-          .then((data) => {
-            if (!cancelled && Array.isArray(data)) setAssignees(data);
-          })
-          .catch(() => {
-            /* ignore */
-          });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   async function handleQuickStatusChange(dispute: DisputeItem, status: string, note?: string) {
     setUpdatingId(dispute.id);
@@ -259,7 +231,9 @@ function DisputesInner() {
             Dispute Management
           </h1>
           <p className="page-sub" style={{ margin: '4px 0 0', color: 'var(--muted)' }}>
-            Investigate, review evidence, set situation status, and resolve customer and driver disputes.
+            {seesAll
+              ? 'Investigate, review evidence, set situation status, and resolve customer and driver disputes.'
+              : 'Disputes assigned to you.'}
           </p>
         </div>
       </div>
@@ -414,9 +388,9 @@ function DisputesInner() {
                       fontWeight: 700,
                     }}
                   >
-                    {item.assignee.email ? item.assignee.email.slice(0, 2).toUpperCase() : 'AD'}
+                    {personName(item.assignee).slice(0, 2).toUpperCase()}
                   </span>
-                  <span style={{ fontSize: 12 }}>{item.assignee.email}</span>
+                  <span style={{ fontSize: 12 }} title={item.assignee.email}>{personName(item.assignee)}</span>
                   {isMe && <Chip tone="ok" style={{ fontSize: 10, padding: '1px 5px' }}>You</Chip>}
                 </div>
               );
@@ -490,7 +464,7 @@ function DisputesInner() {
                   style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {!isMe && (
+                  {!isMe && canAssign && (
                     <button
                       className="btn sm"
                       style={{ padding: '4px 8px', fontSize: 11 }}
@@ -615,7 +589,7 @@ function DisputesInner() {
               </div>
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                 Current Assignee:{' '}
-                <strong>{assignModalDispute.assignee?.email || 'Unassigned'}</strong>
+                <strong>{assignModalDispute.assignee ? personName(assignModalDispute.assignee) : 'Unassigned'}</strong>
               </div>
             </div>
 
@@ -643,7 +617,7 @@ function DisputesInner() {
             </div>
 
             <div>
-              <label className="label-xs">Assign to Administrator</label>
+              <label className="label-xs">Assign to</label>
               <select
                 className="field"
                 style={{ width: '100%' }}
@@ -651,9 +625,9 @@ function DisputesInner() {
                 onChange={(e) => setTargetAssigneeId(e.target.value)}
               >
                 <option value="">-- Unassigned (Available in Pool) --</option>
-                {assignees.map((admin) => (
+                {optionsFor(assignModalDispute.assignee).map((admin) => (
                   <option key={admin.id} value={admin.id}>
-                    {admin.email} {admin.role ? `(${admin.role})` : ''}
+                    {personName(admin)} ({personRole(admin)})
                     {me?.id === admin.id ? ' [You]' : ''}
                   </option>
                 ))}
@@ -781,12 +755,12 @@ function DisputesInner() {
                         fontSize: 12,
                       }}
                     >
-                      {selectedDispute.assignee.email.slice(0, 2).toUpperCase()}
+                      {personName(selectedDispute.assignee).slice(0, 2).toUpperCase()}
                     </div>
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>{selectedDispute.assignee.email}</div>
+                      <div style={{ fontWeight: 600, fontSize: 13 }}>{personName(selectedDispute.assignee)}</div>
                       <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                        {selectedDispute.assignee.role || 'Admin'}
+                        {personRole(selectedDispute.assignee)}
                         {me?.id === selectedDispute.assignee.id && ' · Assigned to You'}
                       </div>
                     </div>
@@ -798,27 +772,29 @@ function DisputesInner() {
                   </div>
                 )}
 
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {me?.id && selectedDispute.assigneeId !== me.id && (
+                {canAssign && (
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {me?.id && selectedDispute.assigneeId !== me.id && (
+                      <button
+                        className="btn sm"
+                        style={{ fontSize: 11 }}
+                        type="button"
+                        disabled={updatingId === selectedDispute.id}
+                        onClick={(e) => handleAssignToMe(selectedDispute, e)}
+                      >
+                        Assign to me
+                      </button>
+                    )}
                     <button
-                      className="btn sm"
+                      className="btn ghost sm"
                       style={{ fontSize: 11 }}
                       type="button"
-                      disabled={updatingId === selectedDispute.id}
-                      onClick={(e) => handleAssignToMe(selectedDispute, e)}
+                      onClick={(e) => openAssignModal(selectedDispute, e)}
                     >
-                      Assign to me
+                      {selectedDispute.assigneeId ? 'Reassign...' : 'Assign...'}
                     </button>
-                  )}
-                  <button
-                    className="btn ghost sm"
-                    style={{ fontSize: 11 }}
-                    type="button"
-                    onClick={(e) => openAssignModal(selectedDispute, e)}
-                  >
-                    {selectedDispute.assigneeId ? 'Reassign...' : 'Assign...'}
-                  </button>
-                </div>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -938,7 +914,7 @@ function DisputesInner() {
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--muted)', fontSize: 11, marginBottom: 4 }}>
-                        <span>Author ID: {note.authorId}</span>
+                        <span>{note.authorName || note.authorId}</span>
                         <span>{new Date(note.createdAt).toLocaleString()}</span>
                       </div>
                       <div style={{ whiteSpace: 'pre-wrap' }}>{note.body}</div>

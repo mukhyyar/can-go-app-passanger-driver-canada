@@ -4,11 +4,13 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { ChatController } from './chat.controller';
 import { RideContactController } from './ride-contact.controller';
 import { ChatService } from './chat.service';
+import { SupportChatController } from './support-chat.controller';
+import { SupportChatService } from './support-chat.service';
 
 @Module({
   imports: [AuthModule, NotificationsModule],
-  controllers: [ChatController, RideContactController],
-  providers: [ChatService],
+  controllers: [ChatController, RideContactController, SupportChatController],
+  providers: [ChatService, SupportChatService],
   exports: [ChatService],
 })
 export class ChatModule {}

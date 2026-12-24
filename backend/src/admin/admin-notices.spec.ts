@@ -115,36 +115,3 @@ describe('AdminOpsService.sendBroadcast (email)', () => {
     expect(b.notifications.logDelivery.mock.calls[0][0].status).toBe('failed');
   });
 });
-
-describe('AdminOpsService.adminNotices', () => {
-  it('returns every count for a super admin', async () => {
-    const { service } = build();
-    expect(await service.adminNotices({ role: 'SUPER_ADMIN' })).toEqual({
-      pendingKyc: 3,
-      slaBreached: 2,
-      failedPayments: 4,
-      vipPending: 5,
-      ratingsReview: 6,
-    });
-  });
-
-  it('only queries and returns what the permissions allow', async () => {
-    const { service, prisma } = build();
-    const res = await service.adminNotices({
-      role: 'ADMIN',
-      permissions: ['kyc.view', 'cases.view'],
-    });
-    expect(res).toEqual({ pendingKyc: 3, slaBreached: 2 });
-    expect(prisma.payment.count).not.toHaveBeenCalled();
-    expect(prisma.rating.count).not.toHaveBeenCalled();
-    expect(prisma.passengerProfile.count).not.toHaveBeenCalled();
-  });
-
-  it('returns nothing without permissions, and honours the * wildcard', async () => {
-    const { service } = build();
-    expect(await service.adminNotices({ role: 'ADMIN', permissions: [] })).toEqual({});
-    expect(
-      Object.keys(await service.adminNotices({ role: 'ADMIN', permissions: ['*'] })),
-    ).toHaveLength(5);
-  });
-});

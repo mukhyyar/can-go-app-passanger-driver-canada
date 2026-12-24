@@ -190,6 +190,7 @@ export function User360Workspace() {
   const canSuspend = !isTeam && hasPermission(me?.permissions, 'users.suspend');
   const canResetPassword = !isTeam && hasPermission(me?.permissions, 'users.reset_password');
   const canEdit = hasPermission(me?.permissions, 'users.edit');
+  const canMessage = hasPermission(me?.permissions, 'chat.reply');
   const isAnonymized = Boolean(user.anonymizedAt);
 
   async function confirmSuspend(payload: { reason: string; category: string }) {
@@ -380,6 +381,16 @@ export function User360Workspace() {
         </div>
 
         <div className="user360-actions">
+          {canMessage && Boolean(drv.id) && (
+            <Link className="btn ghost sm" href={`/messages?role=DRIVER&user=${id}`}>
+              {pax.id ? 'Message as driver' : 'Message'}
+            </Link>
+          )}
+          {canMessage && Boolean(pax.id) && (
+            <Link className="btn ghost sm" href={`/messages?role=PASSENGER&user=${id}`}>
+              {drv.id ? 'Message as passenger' : 'Message'}
+            </Link>
+          )}
           <ImpersonateButton
             userId={String(id)}
             name={name}

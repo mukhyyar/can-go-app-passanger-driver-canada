@@ -15,6 +15,7 @@ import {
   type AuthUser,
 } from '../auth/decorators/current-user.decorator';
 import { ChatService } from './chat.service';
+import { SupportChatService, supportChatRole } from './support-chat.service';
 
 class SendChatDto {
   @IsString()
@@ -30,10 +31,15 @@ class SendChatDto {
 @Controller('rides/:rideId/chat')
 @UseGuards(JwtAuthGuard)
 export class ChatController {
-  constructor(private readonly chat: ChatService) {}
+  constructor(
+    private readonly chat: ChatService,
+    private readonly support: SupportChatService,
+  ) {}
 
   @Get()
   thread(@CurrentUser() user: AuthUser, @Param('rideId') rideId: string) {
+    const supportRole = supportChatRole(rideId);
+    if (supportRole) return this.support.thread(user.id, supportRole);
     return this.chat.getOrCreateThread(user.id, rideId);
   }
 
@@ -44,6 +50,8 @@ export class ChatController {
     @Param('rideId') rideId: string,
     @Body() dto: SendChatDto,
   ) {
+    const supportRole = supportChatRole(rideId);
+    if (supportRole) return this.support.send(user.id, supportRole, dto.body);
     const role = dto.senderRole || user.role;
     return this.chat.send(user.id, rideId, dto.body, role);
   }
