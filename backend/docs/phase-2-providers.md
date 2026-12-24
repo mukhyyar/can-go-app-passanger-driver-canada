@@ -24,7 +24,7 @@ Local stays on Dev/Mock. Staging flips to stripe+twilio+prisma and re-runs E2E b
 
 ## Admin 2FA enforce
 
-`ADMIN_TOTP_ENFORCE=true` → admin login blocked with `TOTP_SETUP_REQUIRED` until 2FA enabled (`/auth/admin/2fa/*`).
+`ADMIN_TOTP_ENFORCE=true` → an admin without 2FA can sign in, but only to change their password and set up 2FA (`/auth/admin/2fa/*`); everything else answers `ACCOUNT_SETUP_REQUIRED`.
 
 ## Chat hardening
 

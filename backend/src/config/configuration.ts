@@ -99,8 +99,13 @@ export default () => ({
   },
   admin: {
     totpEnforce: process.env.ADMIN_TOTP_ENFORCE === 'true',
-    /** Every admin sets up 2FA after signing in. Set to 'false' to recover. */
-    requireTwoFactor: process.env.ADMIN_REQUIRE_2FA !== 'false',
+    /**
+     * An admin without 2FA can sign in, but only to set it up. Turned off by
+     * ADMIN_REQUIRE_2FA=false, unless ADMIN_TOTP_ENFORCE (production) is on.
+     */
+    requireTwoFactor:
+      process.env.ADMIN_TOTP_ENFORCE === 'true' ||
+      process.env.ADMIN_REQUIRE_2FA !== 'false',
     passengerWebBase: (
       process.env.PASSENGER_WEB_BASE ||
       ((process.env.NODE_ENV ?? 'local') === 'production'

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 
@@ -48,14 +49,15 @@ export default function AccountPage() {
 
   const enableTwoFactor = () =>
     run(async () => {
-      await api('/auth/admin/2fa/enable', { method: 'POST', body: JSON.stringify({ code: code.trim() }) });
+      await api('/auth/admin/2fa/enable', { method: 'POST', body: JSON.stringify({ code: code.replace(/\s/g, '') }) });
       setSetup(null);
       setCode('');
       setMsg('2FA is on');
       await refreshMe();
     });
 
-  const twoFactorOff = Boolean(me?.twoFactorRequired);
+  const twoFactorRequired = Boolean(me?.twoFactorRequired);
+  const twoFactorOn = Boolean(me?.twoFactorEnabled);
 
   return (
     <div style={{ maxWidth: 560 }}>
@@ -64,12 +66,12 @@ export default function AccountPage() {
         {me?.adminName ? `${me.adminName} · ` : ''}
         {me?.email} · {me?.adminRole?.name}
       </p>
-      {(me?.mustChangePassword || twoFactorOff) && (
+      {(me?.mustChangePassword || twoFactorRequired) && (
         <p className="err">
           Finish setting up your account to use the portal:
           {me?.mustChangePassword ? ' change your temporary password' : ''}
-          {me?.mustChangePassword && twoFactorOff ? ' and' : ''}
-          {twoFactorOff ? ' turn on 2FA' : ''}.
+          {me?.mustChangePassword && twoFactorRequired ? ' and' : ''}
+          {twoFactorRequired ? ' turn on 2FA' : ''}.
         </p>
       )}
       {err && <p className="err">{err}</p>}
@@ -101,10 +103,10 @@ export default function AccountPage() {
 
       <div className="panel" style={{ padding: 16 }}>
         <h3>Two-factor authentication (2FA)</h3>
-        {!twoFactorOff && !setup && (
-          <p className="muted">If you lose your phone, another Super Admin can reset 2FA under Team.</p>
+        {twoFactorOn && !setup && (
+          <p className="muted">2FA is on for your account. If you lose your phone, another Super Admin can reset 2FA under Team.</p>
         )}
-        {twoFactorOff && !setup && (
+        {!twoFactorOn && !setup && (
           <button type="button" className="btn sm" disabled={busy} onClick={() => void beginTwoFactor()}>
             Set up 2FA
           </button>
@@ -112,9 +114,13 @@ export default function AccountPage() {
         {setup && (
           <>
             <p className="muted">
-              In Google Authenticator, Microsoft Authenticator or similar, choose “Enter a setup key”,
-              paste this key, then type the 6-digit code below.
+              Scan this with Google Authenticator, Microsoft Authenticator or similar, then type the
+              6-digit code it shows below. Can’t scan? Choose “Enter a setup key” in the app and use the
+              key under the picture.
             </p>
+            <div style={{ background: '#fff', padding: 12, width: 'fit-content', marginBottom: 12 }}>
+              <QRCodeSVG value={setup.otpauthUrl} size={180} title="2FA setup QR code" />
+            </div>
             <input className="field mono" readOnly value={setup.secret} aria-label="Setup key" />
             <p>
               <a href={setup.otpauthUrl}>Open in an authenticator app on this device</a>
@@ -126,7 +132,7 @@ export default function AccountPage() {
               value={code}
               onChange={(e) => setCode(e.target.value)}
             />
-            <button type="button" className="btn sm" disabled={busy || code.trim().length !== 6} onClick={() => void enableTwoFactor()}>
+            <button type="button" className="btn sm" disabled={busy || code.replace(/\s/g, '').length !== 6} onClick={() => void enableTwoFactor()}>
               Turn on 2FA
             </button>
           </>

@@ -9,7 +9,7 @@ import { LiveFleetMap } from '../../components/login/LiveFleetMap';
 export default function LoginPage() {
   const { login, token, ready } = useAuth();
   const router = useRouter();
-  const [email, setEmail] = useState('admin@can-go.local');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -24,7 +24,7 @@ export default function LoginPage() {
     setBusy(true);
     setErr(null);
     try {
-      await login(email, password, totpCode || undefined);
+      await login(email.trim(), password, totpCode.replace(/\s/g, '') || undefined);
       router.replace('/');
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : String(ex));
@@ -70,13 +70,15 @@ export default function LoginPage() {
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="current-password"
           />
-          <label className="muted" htmlFor="totp">Authenticator (if enabled)</label>
+          <label className="muted" htmlFor="totp">Authenticator code (leave empty the first time)</label>
           <input
             id="totp"
             className="field"
             value={totpCode}
             onChange={(e) => setTotpCode(e.target.value)}
-            placeholder="6-digit TOTP"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            placeholder="6-digit code"
           />
           <button className="cta" disabled={busy}>
             {busy ? 'Signing in…' : 'Continue'}

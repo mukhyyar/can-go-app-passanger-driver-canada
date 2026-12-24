@@ -21,6 +21,16 @@ type Role = { id: string; name: string; description?: string | null };
 
 type Secret = { email: string | null; password: string };
 
+function signInSteps(secret: Secret) {
+  return [
+    `Sign in at ${window.location.origin}/login`,
+    `Email: ${secret.email}`,
+    `Temporary password: ${secret.password}`,
+    'Leave the authenticator code empty the first time.',
+    'Then change your password and set up 2FA with an authenticator app. The portal opens after that.',
+  ].join('\n');
+}
+
 export default function TeamPage() {
   const { me } = useAuth();
   const toast = useToast();
@@ -159,7 +169,11 @@ export default function TeamPage() {
                     </select>
                   </td>
                   <td>
-                    {!m.active ? 'Deactivated' : m.mustChangePassword ? 'Not signed in yet' : 'Active'}
+                    {!m.active ? 'Deactivated' : m.mustChangePassword
+                        ? m.lastSeenAt
+                          ? 'Has to change temporary password'
+                          : 'Not signed in yet'
+                        : 'Active'}
                   </td>
                   <td>{m.twoFactor ? 'On' : 'Not set up'}</td>
                   <td>{m.lastSeenAt ? new Date(m.lastSeenAt).toLocaleString() : '—'}</td>
@@ -262,19 +276,19 @@ export default function TeamPage() {
       )}
 
       {secret && (
-        <Modal title="Temporary password" onClose={() => setSecret(null)}>
+        <Modal title="Sign-in details" onClose={() => setSecret(null)}>
           <p className="muted">
-            Shown only once. Send it to <strong>{secret.email}</strong> securely; they must change it
-            at first sign-in.
+            Shown only once, and not emailed: send this to <strong>{secret.email}</strong> yourself.
+            If you are testing it on this computer, sign out first or use a private window.
           </p>
-          <input className="field mono" readOnly value={secret.password} />
+          <textarea className="field mono" readOnly rows={8} value={signInSteps(secret)} aria-label="Sign-in details" />
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <button
               type="button"
               className="btn sm"
               onClick={() => {
-                void navigator.clipboard.writeText(secret.password);
-                toast.push('Password copied');
+                void navigator.clipboard.writeText(signInSteps(secret));
+                toast.push('Sign-in details copied');
               }}
             >
               Copy

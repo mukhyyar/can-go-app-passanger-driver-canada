@@ -27,6 +27,7 @@ export type Me = {
   adminName?: string | null;
   mustChangePassword?: boolean;
   twoFactorRequired?: boolean;
+  twoFactorEnabled?: boolean;
 };
 
 type AuthState = {

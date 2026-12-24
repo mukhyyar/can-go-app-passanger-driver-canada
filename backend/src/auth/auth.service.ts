@@ -472,17 +472,8 @@ export class AuthService {
       });
     }
 
-    if (
-      (user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN) &&
-      this.config.get<boolean>('admin.totpEnforce') === true &&
-      !user.adminTotpEnabled
-    ) {
-      throw new UnauthorizedException({
-        code: 'TOTP_SETUP_REQUIRED',
-        message: 'Admin 2FA enrollment required before login',
-      });
-    }
-
+    // Without 2FA an admin still gets in, or they could never set it up: until
+    // then AccountSetupInterceptor refuses everything except that setup.
     if (
       (user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN) &&
       user.adminTotpEnabled
@@ -493,7 +484,10 @@ export class AuthService {
           message: 'Admin 2FA code required',
         });
       }
-      const valid = this.verifyTotp(user.adminTotpSecret!, dto.totpCode);
+      const valid = this.verifyTotp(
+        user.adminTotpSecret!,
+        dto.totpCode.replace(/\s/g, ''),
+      );
       if (!valid) {
         throw new UnauthorizedException('Invalid 2FA code');
       }
@@ -600,6 +594,7 @@ export class AuthService {
         : null,
       adminName: user.adminName,
       mustChangePassword: user.mustChangePassword,
+      twoFactorEnabled: user.adminTotpEnabled,
       twoFactorRequired:
         this.config.get<boolean>('admin.requireTwoFactor') === true &&
         !user.adminTotpEnabled &&
