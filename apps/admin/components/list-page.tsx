@@ -35,7 +35,7 @@ export async function runBulkWatchlist(
 export async function runBulkSuspend(
   userIds: string[],
   isSuspended: boolean,
-  reason: string,
+  { reason, notify }: { reason: string; notify: boolean },
 ): Promise<void> {
   const unique = [...new Set(userIds.filter(Boolean))];
   if (!unique.length) return;
@@ -45,6 +45,7 @@ export async function runBulkSuspend(
       userIds: unique,
       isSuspended,
       reason,
+      notify,
     }),
   });
 }

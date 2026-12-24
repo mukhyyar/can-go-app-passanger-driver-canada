@@ -1,0 +1,98 @@
+jest.mock('@nestjs/config', () => ({ ConfigService: class {} }));
+jest.mock('@nestjs/jwt', () => ({ JwtService: class {} }));
+
+import { UserRole } from '@prisma/client';
+import { renderAccountSuspended } from '../email/templates/account_suspended';
+import { AdminOpsService } from './admin.service';
+
+describe('suspending an account', () => {
+  function setup(user: Record<string, unknown> = {}) {
+    const row = {
+      id: 'u1',
+      role: UserRole.PASSENGER,
+      email: 'pat@example.com',
+      isSuspended: false,
+      passengerProfile: { fullName: 'Pat' },
+      driverProfile: null,
+      ...user,
+    };
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue(row),
+        update: jest.fn(({ data }: any) =>
+          Promise.resolve({ ...row, ...data }),
+        ),
+      },
+      userSession: { updateMany: jest.fn().mockResolvedValue({}) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const push = jest.fn().mockResolvedValue({ sent: 1 });
+    const mail = jest.fn().mockResolvedValue(undefined);
+    const args: any[] = Array(13).fill({});
+    args[0] = prisma;
+    args[2] = { sendToUser: push };
+    args[12] = { sendAccountSuspended: mail };
+    const service: AdminOpsService = new (AdminOpsService as any)(...args);
+    return { service, push, mail };
+  }
+
+  it('tells the person by push and email', async () => {
+    const { service, push, mail } = setup();
+    await service.setSuspended('admin', 'u1', true, 'Fraud: fake card');
+    expect(push).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u1',
+        title: 'Account Suspended',
+        body: 'Your CAN-RIDE account is suspended: Fraud: fake card',
+      }),
+    );
+    expect(mail).toHaveBeenCalledWith(
+      'u1',
+      'Pat',
+      'pat@example.com',
+      'Fraud: fake card',
+      false,
+    );
+  });
+
+  it('stays silent when asked to, or when nothing changed', async () => {
+    const quiet = setup();
+    await quiet.service.bulkSetSuspended(
+      'admin',
+      ['u1'],
+      true,
+      'Duplicate',
+      undefined,
+      false,
+    );
+    const again = setup({ isSuspended: true });
+    await again.service.setSuspended('admin', 'u1', true, 'Duplicate');
+    for (const { push, mail } of [quiet, again]) {
+      expect(push).not.toHaveBeenCalled();
+      expect(mail).not.toHaveBeenCalled();
+    }
+  });
+
+  it('still suspends when the push fails', async () => {
+    const { service, push } = setup();
+    push.mockRejectedValue(new Error('FCM down'));
+    await expect(
+      service.setSuspended('admin', 'u1', true, 'Duplicate'),
+    ).resolves.toEqual({ id: 'u1', isSuspended: true });
+  });
+
+  it('tells them when the account is active again', async () => {
+    const { service, push, mail } = setup({ isSuspended: true });
+    await service.setSuspended('admin', 'u1', false, 'Cleared');
+    expect(push.mock.calls[0][0].title).toBe('Account Reactivated');
+    expect(mail).not.toHaveBeenCalled();
+  });
+
+  it('words the email for a passenger or a driver', () => {
+    const html = (isDriver: boolean) =>
+      renderAccountSuspended({ name: 'Pat', reason: 'x', isDriver }, '').html;
+    expect(html(false)).not.toContain('driver account');
+    expect(html(false)).toContain('book rides');
+    expect(html(true)).toContain('driver account');
+  });
+});

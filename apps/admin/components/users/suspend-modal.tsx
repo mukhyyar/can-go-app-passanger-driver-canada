@@ -26,11 +26,11 @@ export function SuspendUserModal({
   suspending: boolean;
   busy?: boolean;
   onClose: () => void;
-  onConfirm: (payload: { reason: string; category: string; notify: boolean }) => void;
+  onConfirm: (payload: { reason: string; notify: boolean }) => void;
 }) {
   const [category, setCategory] = useState('Other');
   const [reason, setReason] = useState('');
-  const [notify, setNotify] = useState(false);
+  const [notify, setNotify] = useState(true);
   const count = users.length;
   const name = count === 1 ? users[0]?.displayName : `${count} accounts`;
 
@@ -72,7 +72,7 @@ export function SuspendUserModal({
       {suspending && (
         <label className="row muted">
           <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
-          Notify user (when notification templates are configured)
+          Tell the user by notification and email. They will see the reason you write.
         </label>
       )}
       <div className="row" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
@@ -83,7 +83,13 @@ export function SuspendUserModal({
           type="button"
           className={`btn sm ${suspending ? 'danger' : ''}`}
           disabled={busy || reason.trim().length < 4}
-          onClick={() => onConfirm({ reason: reason.trim(), category, notify })}
+          onClick={() =>
+            onConfirm({
+              // "Other" says nothing to the user, so it is left out.
+              reason: suspending && category !== 'Other' ? `${category}: ${reason.trim()}` : reason.trim(),
+              notify,
+            })
+          }
         >
           {busy ? 'Working…' : suspending ? 'Confirm suspend' : 'Confirm reactivate'}
         </button>

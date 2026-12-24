@@ -76,6 +76,11 @@ export class SuspendDto {
   @IsString()
   @MinLength(4)
   reason!: string;
+
+  /** Push and email the person, including the reason. Defaults to true. */
+  @IsOptional()
+  @IsBoolean()
+  notify?: boolean;
 }
 
 export class ResetPasswordDto {
@@ -107,6 +112,11 @@ export class BulkSuspendDto {
   @IsString()
   @MinLength(4)
   reason!: string;
+
+  /** Push and email the person, including the reason. Defaults to true. */
+  @IsOptional()
+  @IsBoolean()
+  notify?: boolean;
 }
 
 export class UserNoteDto {

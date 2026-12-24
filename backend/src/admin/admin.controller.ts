@@ -183,6 +183,7 @@ export class AdminOpsController {
       dto.isSuspended,
       dto.reason,
       req.ip,
+      dto.notify,
     );
   }
 
@@ -217,6 +218,7 @@ export class AdminOpsController {
       dto.isSuspended,
       dto.reason,
       req.ip,
+      dto.notify,
     );
   }
 

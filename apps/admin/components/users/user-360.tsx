@@ -193,14 +193,14 @@ export function User360Workspace() {
   const canMessage = hasPermission(me?.permissions, 'chat.reply');
   const isAnonymized = Boolean(user.anonymizedAt);
 
-  async function confirmSuspend(payload: { reason: string; category: string }) {
+  async function confirmSuspend(payload: { reason: string; notify: boolean }) {
     setBusy(true);
     try {
       await api(`/admin/users/${id}/suspend`, {
         method: 'POST',
         body: JSON.stringify({
           isSuspended: !user.isSuspended,
-          reason: `${payload.category}: ${payload.reason}`,
+          ...payload,
         }),
       });
       toast.push(user.isSuspended ? 'Account reactivated' : 'User suspended');

@@ -1390,6 +1390,16 @@ export class KycOpsService {
       },
     );
 
+    void this.notifications
+      .sendToUser({
+        userId: driver.userId,
+        title: 'Account Suspended',
+        body: `Your driver account is suspended: ${dto.reason.trim()}`,
+        templateKey: 'driver.suspended',
+        targetRole: 'DRIVER',
+        data: { type: 'driver.suspended' },
+      })
+      .catch(() => undefined);
     if (driver.user.email) {
       void this.emailEvents?.sendAccountSuspended(
         driver.userId,

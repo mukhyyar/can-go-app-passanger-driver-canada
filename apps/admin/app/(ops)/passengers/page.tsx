@@ -101,14 +101,14 @@ export default function Page() {
     helpers.refresh();
   }
 
-  async function confirmBulkSuspend(payload: { reason: string; category: string }) {
+  async function confirmBulkSuspend(payload: { reason: string; notify: boolean }) {
     if (!suspendState) return;
     setBulkBusy(true);
     try {
       await runBulkSuspend(
         suspendState.users.map((u) => u.id),
         suspendState.suspending,
-        `${payload.category}: ${payload.reason}`,
+        payload,
       );
       toast.push(
         `${suspendState.suspending ? 'Suspended' : 'Reactivated'} ${suspendState.users.length} account(s)`,

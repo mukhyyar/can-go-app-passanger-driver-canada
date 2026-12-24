@@ -1,6 +1,7 @@
 import { DEFAULT_COMMISSION_PCT } from '../marketplace/commission.util';
 import { realOnly } from './real-only';
 import { EmailService } from '../email/email.service';
+import { EmailEventsService } from '../email/email-events.service';
 import { escapeHtml } from '../email/templates/layout';
 import { OFFERED_SERVICE_TYPES } from '../marketplace/offered-services';
 import {
@@ -245,6 +246,7 @@ export class AdminOpsService {
     @Inject(SMS_PROVIDER) private readonly sms: SmsProvider,
     @Optional() private readonly wallet?: DriverWalletService,
     @Optional() private readonly email?: EmailService,
+    @Optional() private readonly emailEvents?: EmailEventsService,
   ) {}
 
   /** Authenticated avatar bytes for admin UI (never expose loopback MinIO URLs). */
@@ -1252,6 +1254,7 @@ export class AdminOpsService {
     isSuspended: boolean,
     reason: string,
     ip?: string,
+    notify = true,
   ) {
     if (!userIds.length) throw new BadRequestException('No users selected');
     if (!reason || reason.trim().length < 4) {
@@ -1261,7 +1264,14 @@ export class AdminOpsService {
     const results: Array<{ id: string; ok: boolean; error?: string }> = [];
     for (const id of unique) {
       try {
-        await this.setSuspended(adminId, id, isSuspended, reason.trim(), ip);
+        await this.setSuspended(
+          adminId,
+          id,
+          isSuspended,
+          reason.trim(),
+          ip,
+          notify,
+        );
         results.push({ id, ok: true });
       } catch (e) {
         results.push({
@@ -1591,8 +1601,15 @@ export class AdminOpsService {
     isSuspended: boolean,
     reason: string,
     ip?: string,
+    notify = true,
   ) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        passengerProfile: { select: { fullName: true } },
+        driverProfile: { select: { fullName: true } },
+      },
+    });
     if (!user) throw new NotFoundException('User not found');
     if (user.role === UserRole.SUPER_ADMIN && isSuspended) {
       throw new ForbiddenException('Cannot suspend Super Admin');
@@ -1622,6 +1639,34 @@ export class AdminOpsService {
         after: { isSuspended },
       },
     );
+    if (notify && user.isSuspended !== isSuspended) {
+      void this.notifications
+        .sendToUser({
+          userId,
+          title: isSuspended ? 'Account Suspended' : 'Account Reactivated',
+          body: isSuspended
+            ? `Your CAN-RIDE account is suspended: ${reason}`
+            : 'Your CAN-RIDE account is active again. Sign in to continue.',
+          templateKey: isSuspended ? 'account.suspended' : 'account.reactivated',
+          data: {
+            type: isSuspended ? 'account.suspended' : 'account.reactivated',
+          },
+        })
+        .catch(() => undefined);
+      if (isSuspended && user.email) {
+        const isDriver = user.role === UserRole.DRIVER;
+        const profile = isDriver ? user.driverProfile : user.passengerProfile;
+        void this.emailEvents
+          ?.sendAccountSuspended(
+            userId,
+            profile?.fullName ?? 'there',
+            user.email,
+            reason,
+            isDriver,
+          )
+          .catch(() => undefined);
+      }
+    }
     return { id: updated.id, isSuspended: updated.isSuspended };
   }
 

@@ -222,15 +222,15 @@ export function UsersWorkspace() {
     setSuspendMode(suspending);
   }
 
-  async function confirmSuspend(payload: { reason: string; category: string }) {
+  async function confirmSuspend(payload: { reason: string; notify: boolean }) {
     if (!suspendTargets?.length) return;
     setBusy(true);
     try {
-      const reason = `${payload.category}: ${payload.reason}`;
+      const { reason, notify } = payload;
       if (suspendTargets.length === 1) {
         await api(`/admin/users/${suspendTargets[0]!.id}/suspend`, {
           method: 'POST',
-          body: JSON.stringify({ isSuspended: suspendMode, reason }),
+          body: JSON.stringify({ isSuspended: suspendMode, reason, notify }),
         });
       } else {
         await api('/admin/users/bulk-suspend', {
@@ -239,6 +239,7 @@ export function UsersWorkspace() {
             userIds: suspendTargets.map((u) => u.id),
             isSuspended: suspendMode,
             reason,
+            notify,
           }),
         });
       }

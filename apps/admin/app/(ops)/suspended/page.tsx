@@ -24,14 +24,14 @@ export default function Page() {
   const [reactivateState, setReactivateState] = useState<ReactivateState>(null);
   const canSuspend = hasPermission(me?.permissions, 'users.suspend');
 
-  async function confirmReactivate(payload: { reason: string; category: string }) {
+  async function confirmReactivate(payload: { reason: string; notify: boolean }) {
     if (!reactivateState) return;
     setBulkBusy(true);
     try {
       await runBulkSuspend(
         reactivateState.users.map((u) => u.id),
         false,
-        `${payload.category}: ${payload.reason}`,
+        payload,
       );
       toast.push(`Reactivated ${reactivateState.users.length} account(s)`);
       reactivateState.helpers.clearSelection();

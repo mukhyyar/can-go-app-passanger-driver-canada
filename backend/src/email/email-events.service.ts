@@ -139,12 +139,13 @@ export class EmailEventsService {
 
   async sendAccountSuspended(
     userId: string,
-    driverName: string,
+    name: string,
     email: string,
     reason: string,
+    isDriver = true,
   ) {
     const { subject, html } = renderAccountSuspended(
-      { driverName, reason },
+      { name, reason, isDriver },
       this.assetBaseUrl,
     );
     await this.emailService.sendTemplate(
