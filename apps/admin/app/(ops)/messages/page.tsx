@@ -28,6 +28,17 @@ type ChatRow = {
   lastMessage: string;
   lastFromSupport: boolean;
 };
+/** Passenger ↔ driver chat of one ride; it opens on its own page. */
+type RideChat = {
+  id: string;
+  rideId: string;
+  publicCode: string;
+  passengerName: string;
+  driverName: string | null;
+  messageCount: number;
+  lastMessage: string | null;
+  lastMessageAt: string;
+};
 type Conversation = {
   id: string | null;
   person: Person;
@@ -47,6 +58,7 @@ const FILTERS = [
   { id: 'waiting', label: 'Waiting for reply', query: 'waiting=1' },
   { id: 'drivers', label: 'Drivers', query: 'role=DRIVER' },
   { id: 'passengers', label: 'Passengers', query: 'role=PASSENGER' },
+  { id: 'rides', label: 'Ride chats', query: '' },
 ];
 
 const roleName = (r: Role) => (r === 'DRIVER' ? 'Driver' : 'Passenger');
@@ -64,6 +76,7 @@ function Inner() {
   const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<ChatRow[] | null>(null);
+  const [rides, setRides] = useState<RideChat[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [err, setErr] = useState<string | null>(null);
 
@@ -90,11 +103,20 @@ function Inner() {
     return () => clearTimeout(t);
   }, [loadList]);
 
+  const loadRides = useCallback(async () => {
+    try {
+      setRides(await api<RideChat[]>('/admin/chat/threads'));
+    } catch {
+      // Keep the last list; the support chats show their own error.
+    }
+  }, []);
+  usePoll(loadRides, 10_000);
+
   const peopleRole =
     filter === 'drivers' ? 'DRIVER' : filter === 'passengers' ? 'PASSENGER' : '';
   useEffect(() => {
     setPeople([]);
-    if (!canReply || term.length === 1 || filter === 'waiting') return;
+    if (!canReply || term.length === 1 || filter === 'waiting' || filter === 'rides') return;
     let stale = false;
     const t = setTimeout(() => {
       api<Person[]>(`/admin/support-chats/people?q=${encodeURIComponent(term)}${peopleRole && `&role=${peopleRole}`}`)
@@ -113,12 +135,26 @@ function Inner() {
   const listed = new Set((rows ?? []).map((r) => keyOf(r.person)));
   const others = people.filter((p) => !listed.has(keyOf(p)));
 
+  const needle = term.toLowerCase();
+  const rideChats =
+    filter === 'all' || filter === 'rides'
+      ? rides.filter(
+          (c) =>
+            c.messageCount > 0 &&
+            `${c.passengerName} ${c.driverName ?? ''} ${c.publicCode}`.toLowerCase().includes(needle),
+        )
+      : [];
+  const chats = [
+    ...(filter === 'rides' ? [] : (rows ?? [])).map((support) => ({ at: support.lastMessageAt, support, ride: null })),
+    ...rideChats.map((ride) => ({ at: ride.lastMessageAt, support: null, ride })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+
   return (
     <div>
       <h1 className="page-title">Live Chat</h1>
       <p className="page-sub">
-        Private conversations between drivers or passengers and the support team. Messages between a
-        passenger and their driver are under <Link href="/chat">Ride Chats</Link>.
+        Support conversations with drivers and passengers, and the ride chats passengers and drivers
+        have with each other.
       </p>
       <div className={`live-chat ${current ? 'has-open' : ''}`}>
         <section className="panel live-chat-list" aria-label="Conversations">
@@ -144,26 +180,46 @@ function Inner() {
           </div>
           {err && <p className="err">{err}</p>}
           <div className="live-chat-rows">
-            {(rows ?? []).map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                className={`live-chat-row ${current === keyOf(r.person) ? 'active' : ''}`}
-                onClick={() => open(r.person)}
-              >
-                <span className="live-chat-row-top">
-                  <strong>{r.person.name}</strong>
-                  {r.waitingSince && <Chip tone="warn">Waiting</Chip>}
-                </span>
-                <span className="muted live-chat-preview">
-                  {r.lastFromSupport ? 'Support: ' : ''}
-                  {r.lastMessage}
-                </span>
-                <span className="muted live-chat-meta">
-                  {roleName(r.person.role)} · {when(r.lastMessageAt)}
-                </span>
-              </button>
-            ))}
+            {chats.map(({ support: r, ride }) =>
+              r ? (
+                <button
+                  key={r.id}
+                  type="button"
+                  className={`live-chat-row ${current === keyOf(r.person) ? 'active' : ''}`}
+                  onClick={() => open(r.person)}
+                >
+                  <span className="live-chat-row-top">
+                    <strong>{r.person.name}</strong>
+                    {r.waitingSince && <Chip tone="warn">Waiting</Chip>}
+                  </span>
+                  <span className="muted live-chat-preview">
+                    {r.lastFromSupport ? 'Support: ' : ''}
+                    {r.lastMessage}
+                  </span>
+                  <span className="muted live-chat-meta">
+                    {roleName(r.person.role)} · {when(r.lastMessageAt)}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  key={ride.id}
+                  type="button"
+                  className="live-chat-row"
+                  onClick={() => router.push(`/chat/${ride.rideId}`)}
+                >
+                  <span className="live-chat-row-top">
+                    <strong>
+                      {ride.passengerName} ↔ {ride.driverName ?? 'Driver'}
+                    </strong>
+                    <Chip>Ride chat</Chip>
+                  </span>
+                  <span className="muted live-chat-preview">{ride.lastMessage}</span>
+                  <span className="muted live-chat-meta">
+                    {ride.publicCode} · {when(ride.lastMessageAt)}
+                  </span>
+                </button>
+              ),
+            )}
             {others.length > 0 && <p className="muted live-chat-heading">Start a new chat</p>}
             {others.map((p) => (
               <button key={keyOf(p)} type="button" className="live-chat-row" onClick={() => open(p)}>
@@ -175,7 +231,7 @@ function Inner() {
               </button>
             ))}
             {!rows && !err && <p className="muted">Loading…</p>}
-            {rows && !rows.length && !others.length && (
+            {rows && !chats.length && !others.length && (
               <p className="muted">
                 {term || filter !== 'all'
                   ? 'Nothing found.'
@@ -317,7 +373,7 @@ function Thread({
       </div>
       {err && <p className="err">Could not refresh: {err}</p>}
       <div className="live-chat-messages" ref={scroller}>
-        {!chat.messages.length && <p className="muted">No messages yet.</p>}
+        {!chat.messages.length && <p className="muted">No messages with support yet. Chats with a driver or passenger are under the “Ride chats” tab.</p>}
         {chat.messages.map((m) => (
           <div key={m.id} className={`bubble ${m.fromSupport ? 'mine' : ''}`}>
             <span className="muted bubble-meta">
