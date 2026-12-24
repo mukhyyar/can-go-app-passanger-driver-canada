@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
+import { ChatModule } from '../chat/chat.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { StorageModule } from '../storage/storage.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { MarketplaceModule } from '../marketplace/marketplace.module';
 import { AdminOpsService } from './admin.service';
+import { CaseActionsService } from './case-actions.service';
+import { CaseActionsController } from './case-actions.controller';
 import { AdminNoticesService } from './notices.service';
 import { AdminNoticesController } from './notices.controller';
 import { AdminRbacService } from './rbac.service';
@@ -17,18 +20,21 @@ import { AdminAnalyticsController } from './analytics.controller';
 @Module({
   imports: [
     AuthModule,
+    ChatModule,
     NotificationsModule,
     StorageModule,
     WalletModule,
     MarketplaceModule,
   ],
   controllers: [
+    CaseActionsController,
     AdminNoticesController,
     AdminTeamController,
     AdminOpsController,
     AdminAnalyticsController,
   ],
   providers: [
+    CaseActionsService,
     AdminOpsService,
     AdminRbacService,
     AdminTeamService,

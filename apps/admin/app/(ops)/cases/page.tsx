@@ -12,6 +12,7 @@ import {
   type AssigneeUser,
   type CaseNote,
 } from '../../../lib/cases';
+import { CaseRecord } from '../../../components/case-record';
 import { DataGrid } from '../../../components/data-grid';
 import { StatusCell } from '../../../components/list-page';
 import { Chip, Drawer, Modal, statusTone, when } from '../../../components/ui';
@@ -114,6 +115,7 @@ function CasesInner() {
   const [selectedCase, setSelectedCase] = useState<SupportCaseItem | null>(null);
   const [newNote, setNewNote] = useState('');
   const [submittingNote, setSubmittingNote] = useState(false);
+  const [closing, setClosing] = useState<{ item: SupportCaseItem; status: string; note: string } | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -200,11 +202,15 @@ function CasesInner() {
     }
   }
 
-  async function handleStatusChange(caseItem: SupportCaseItem, status: string) {
+  async function handleStatusChange(caseItem: SupportCaseItem, status: string, note?: string) {
+    if (['RESOLVED', 'DISMISSED'].includes(status) && !note) {
+      if (caseItem.status !== status) setClosing({ item: caseItem, status, note: '' });
+      return;
+    }
     try {
       const updated = await api<SupportCaseItem>(`/admin/cases/${caseItem.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, note }),
       });
       setRows((prev) => prev.map((r) => (r.id === caseItem.id ? { ...r, ...updated } : r)));
       if (selectedCase?.id === caseItem.id) {
@@ -738,6 +744,40 @@ function CasesInner() {
         </Modal>
       )}
 
+      {closing && (
+        <Modal
+          title={closing.status === 'RESOLVED' ? 'Resolve case' : 'Dismiss case'}
+          onClose={() => setClosing(null)}
+        >
+          <label className="label-xs">
+            Outcome
+            <textarea
+              className="field"
+              rows={4}
+              placeholder="What was found and decided?"
+              value={closing.note}
+              onChange={(e) => setClosing({ ...closing, note: e.target.value })}
+            />
+          </label>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn ghost sm" onClick={() => setClosing(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn sm"
+              disabled={!closing.note.trim()}
+              onClick={() => {
+                void handleStatusChange(closing.item, closing.status, closing.note.trim());
+                setClosing(null);
+              }}
+            >
+              {closing.status === 'RESOLVED' ? 'Resolve' : 'Dismiss'}
+            </button>
+          </div>
+        </Modal>
+      )}
+
       {/* Case Detail Drawer with Full Identifiers */}
       {selectedCase && (
         <Drawer
@@ -1067,46 +1107,10 @@ function CasesInner() {
               </div>
             </div>
 
-            {/* Notes & Activity History */}
-            <div>
-              <label className="label-xs">Internal Notes & History</label>
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  maxHeight: 240,
-                  overflowY: 'auto',
-                  marginBottom: 12,
-                  paddingRight: 4,
-                }}
-              >
-                {selectedCase.notes && selectedCase.notes.length > 0 ? (
-                  selectedCase.notes.map((note) => (
-                    <div
-                      key={note.id}
-                      style={{
-                        background: '#f9f9f9',
-                        border: '1px solid var(--line)',
-                        borderRadius: 8,
-                        padding: '8px 12px',
-                        fontSize: 12,
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--muted)', fontSize: 11, marginBottom: 4 }}>
-                        <span>{note.authorName || note.authorId}</span>
-                        <span>{when(note.createdAt)}</span>
-                      </div>
-                      <div style={{ whiteSpace: 'pre-wrap' }}>{note.body}</div>
-                    </div>
-                  ))
-                ) : (
-                  <div style={{ fontSize: 12, color: 'var(--muted)', fontStyle: 'italic', padding: '12px 0' }}>
-                    No internal notes recorded yet.
-                  </div>
-                )}
-              </div>
-
+            <CaseRecord
+              caseId={selectedCase.id}
+              version={`${selectedCase.status}|${selectedCase.assigneeId ?? ''}|${selectedCase.notes?.length ?? 0}`}
+            >
               {/* Add Note Form */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <textarea
@@ -1127,7 +1131,7 @@ function CasesInner() {
                   </button>
                 </div>
               </div>
-            </div>
+            </CaseRecord>
           </div>
         </Drawer>
       )}

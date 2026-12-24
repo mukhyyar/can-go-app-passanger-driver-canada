@@ -1364,7 +1364,7 @@ export class KycOpsService {
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: driver.userId },
-        data: { isSuspended: true },
+        data: { isSuspended: true, suspendedUntil: null },
       });
       return tx.driverProfile.update({
         where: { id: driverId },
@@ -1413,7 +1413,7 @@ export class KycOpsService {
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: driver.userId },
-        data: { isSuspended: false },
+        data: { isSuspended: false, suspendedUntil: null },
       });
       return tx.driverProfile.update({
         where: { id: driverId },

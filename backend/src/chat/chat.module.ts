@@ -11,6 +11,6 @@ import { SupportChatService } from './support-chat.service';
   imports: [AuthModule, NotificationsModule],
   controllers: [ChatController, RideContactController, SupportChatController],
   providers: [ChatService, SupportChatService],
-  exports: [ChatService],
+  exports: [ChatService, SupportChatService],
 })
 export class ChatModule {}

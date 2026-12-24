@@ -193,6 +193,8 @@ model User {
   passwordHash         String?
   role                 UserRole
   isSuspended          Boolean               @default(false)
+  /// Set for a temporary suspension; it is lifted automatically then.
+  suspendedUntil       DateTime?
   /// Pays with Stripe test keys. Set only when the account is created.
   isTestAccount        Boolean               @default(false)
   archivedAt           DateTime?
@@ -1095,11 +1097,28 @@ model SupportCase {
   chatThreadId       String?
   chatThread         ChatThread?       @relation(fields: [chatThreadId], references: [id])
   notes              SupportCaseNote[]
+  events             CaseEvent[]
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
   @@index([status, createdAt])
   @@index([assigneeId, status])
+}
+
+/// Status changes, assignments, driver discipline and driver messages of a case.
+model CaseEvent {
+  id        String      @id @default(cuid())
+  caseId    String
+  case      SupportCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  /// Empty when the system did it.
+  actorId   String?
+  kind      String
+  text      String?
+  data      Json        @default("{}")
+  createdAt DateTime    @default(now())
+
+  @@index([caseId, createdAt])
+  @@index([kind, createdAt])
 }
 
 model SupportCaseNote {

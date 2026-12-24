@@ -193,6 +193,11 @@ function parseDateBound(raw: string, bound: 'start' | 'end'): Date {
   return d;
 }
 
+const CLOSED_CASE: SupportCaseStatus[] = [
+  SupportCaseStatus.RESOLVED,
+  SupportCaseStatus.DISMISSED,
+];
+
 const CASE_ASSIGNEE_WHERE: Prisma.UserWhereInput = {
   isSuspended: false,
   archivedAt: null,
@@ -1597,7 +1602,7 @@ export class AdminOpsService {
     }
     const updated = await this.prisma.user.update({
       where: { id: userId },
-      data: { isSuspended },
+      data: { isSuspended, suspendedUntil: null },
     });
     if (isSuspended) {
       await this.prisma.userSession.updateMany({
@@ -2036,6 +2041,7 @@ export class AdminOpsService {
       data: {
         archivedAt,
         isSuspended: dto.unarchive ? user.isSuspended : true,
+        suspendedUntil: null,
       },
     });
 
@@ -5069,6 +5075,16 @@ export class AdminOpsService {
       }
     }
 
+    // The outcome has to be on record before a case is closed.
+    if (
+      dto.status &&
+      dto.status !== before.status &&
+      CLOSED_CASE.includes(dto.status) &&
+      !dto.note?.trim()
+    ) {
+      throw new BadRequestException('Add a note with the outcome to close it');
+    }
+
     let nextStatus = dto.status;
     if (!nextStatus) {
       if (dto.assigneeId !== undefined) {
@@ -5096,6 +5112,7 @@ export class AdminOpsService {
         data: { caseId: id, authorId: actor.id, body: dto.note.trim() },
       });
     }
+    await this.recordCaseChanges(actor, before, row);
     if (row.assigneeId !== before.assigneeId) {
       await this.noticeCaseAssigned(actor, row);
     }
@@ -5141,6 +5158,41 @@ export class AdminOpsService {
       },
     });
     return updated && (await this.withNoteAuthors([updated]))[0];
+  }
+
+  private async recordCaseChanges(
+    actor: AdminActor,
+    before: { status: SupportCaseStatus; assigneeId: string | null },
+    after: {
+      id: string;
+      status: SupportCaseStatus;
+      assigneeId: string | null;
+    },
+  ) {
+    const events: Prisma.CaseEventCreateManyInput[] = [];
+    if (after.assigneeId !== before.assigneeId) {
+      const to = after.assigneeId
+        ? await this.prisma.user.findUnique({
+            where: { id: after.assigneeId },
+            select: { adminName: true, email: true },
+          })
+        : null;
+      events.push({
+        caseId: after.id,
+        actorId: actor.id,
+        kind: 'ASSIGNED',
+        data: { to: to ? to.adminName || to.email : null },
+      });
+    }
+    if (after.status !== before.status) {
+      events.push({
+        caseId: after.id,
+        actorId: actor.id,
+        kind: 'STATUS',
+        data: { from: before.status, to: after.status },
+      });
+    }
+    if (events.length) await this.prisma.caseEvent.createMany({ data: events });
   }
 
   /** Bell notice for the new assignee; earlier ones for this case are done. */

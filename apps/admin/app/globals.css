@@ -2413,3 +2413,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .live-chat.has-open .live-chat-list, .live-chat:not(.has-open) .live-chat-thread { display: none; }
   .live-chat-back { display: inline-block; }
 }
+
+/* Case driver actions and history */
+.case-driver { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.case-history { display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto; margin: 8px 0 12px; }
+.case-event { flex-shrink: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 12px; background: var(--panel-2); }
+.case-event-top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.case-event-top .muted { font-size: 11px; }
+.case-event-text { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.case-event.kind-warning, .case-event.kind-explanation_request { background: #fffbeb; }
+.case-event.kind-suspension, .case-event.kind-deactivation { background: var(--danger-bg); }
+.case-event.kind-message { background: var(--green-soft); }

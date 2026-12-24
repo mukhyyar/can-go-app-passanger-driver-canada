@@ -5,7 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, UserRole } from '@prisma/client';
+import { Prisma, SupportCaseStatus, UserRole } from '@prisma/client';
 import { writeAudit } from '../admin/admin.util';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -115,6 +115,7 @@ export class SupportChatService {
   async send(userId: string, role: SupportChatRole, rawBody: string) {
     await this.person(userId, role, true);
     const { message } = await this.add(userId, role, userId, rawBody);
+    await this.logToCase(userId, role, message);
     return { ...message, senderRole: role };
   }
 
@@ -217,9 +218,11 @@ export class SupportChatService {
     userId: string,
     role: SupportChatRole,
     rawBody: string,
+    { inCaseHistory = true } = {},
   ) {
     await this.person(userId, role);
     const { message, chat } = await this.add(userId, role, adminId, rawBody);
+    if (inCaseHistory) await this.logToCase(userId, role, message);
     await writeAudit(this.prisma, {
       actorId: adminId,
       action: 'support_chat.send',
@@ -276,6 +279,53 @@ export class SupportChatService {
     throw self
       ? new ForbiddenException('Not a chat participant')
       : new NotFoundException('Passenger or driver not found');
+  }
+
+  /**
+   * From the moment a driver is asked to explain a complaint until that case
+   * closes, their chat with support is part of the case history.
+   */
+  private async logToCase(
+    userId: string,
+    role: SupportChatRole,
+    message: {
+      id: string;
+      senderId: string;
+      body: string;
+      fromSupport: boolean;
+    },
+  ) {
+    if (role !== 'DRIVER') return;
+    try {
+      const request = await this.prisma.caseEvent.findFirst({
+        where: {
+          kind: 'EXPLANATION_REQUEST',
+          case: {
+            driver: { userId },
+            status: {
+              notIn: [SupportCaseStatus.RESOLVED, SupportCaseStatus.DISMISSED],
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { caseId: true },
+      });
+      if (!request) return;
+      await this.prisma.caseEvent.create({
+        data: {
+          caseId: request.caseId,
+          actorId: message.senderId,
+          kind: 'MESSAGE',
+          text: message.body,
+          data: { fromSupport: message.fromSupport, messageId: message.id },
+        },
+      });
+    } catch (e) {
+      // The message itself is saved; never fail it over the case copy.
+      this.logger.error(
+        `Chat message ${message.id} not added to case: ${String(e)}`,
+      );
+    }
   }
 
   private async add(

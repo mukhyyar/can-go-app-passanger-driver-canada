@@ -502,7 +502,7 @@ describe('DriverCancellationService', () => {
       expect(result.status).toBe('TERMINATED');
       expect(mockPrisma.user.update).toHaveBeenCalledWith({
         where: { id: 'usr_1' },
-        data: { isSuspended: true },
+        data: { isSuspended: true, suspendedUntil: null },
       });
       expect(mockPrisma.driverProfile.update).toHaveBeenCalledWith({
         where: { id: 'drv_1' },

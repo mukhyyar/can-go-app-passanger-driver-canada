@@ -27,6 +27,7 @@ describe('AdminOpsService - Dispute Situation Management', () => {
         create: jest.fn(),
         update: jest.fn(),
       },
+      caseEvent: { createMany: jest.fn() },
       supportCaseNote: {
         create: jest.fn().mockResolvedValue({ id: 'note-1' }),
       },

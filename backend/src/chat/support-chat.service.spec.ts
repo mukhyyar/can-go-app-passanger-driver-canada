@@ -25,6 +25,10 @@ function build(chat: { seenAt?: Date | null } = {}) {
     supportChatMessage: {
       create: jest.fn(({ data }) => Promise.resolve({ id: 'm1', ...data })),
     },
+    caseEvent: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn(),
+    },
     auditLog: { create: jest.fn() },
   };
   const notifications: any = {

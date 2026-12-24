@@ -12,6 +12,7 @@ import {
   type AssigneeUser,
   type CaseNote,
 } from '../../../lib/cases';
+import { CaseRecord } from '../../../components/case-record';
 import { DataGrid } from '../../../components/data-grid';
 import { StatusCell } from '../../../components/list-page';
 import { Chip, Drawer, Modal, statusTone } from '../../../components/ui';
@@ -536,7 +537,7 @@ function DisputesInner() {
 
             <div>
               <label className="label-xs">
-                Resolution Notes / Situation Reason (Recommended)
+                {statusDialog.targetStatus === 'LEGAL_ISSUE' ? 'Reason (recommended)' : 'Outcome (required)'}
               </label>
               <textarea
                 className="field"
@@ -566,7 +567,10 @@ function DisputesInner() {
               <button
                 className="btn sm"
                 type="button"
-                disabled={submittingStatus}
+                disabled={
+                  submittingStatus ||
+                  (statusDialog.targetStatus !== 'LEGAL_ISSUE' && !statusDialog.note.trim())
+                }
                 onClick={confirmStatusChange}
               >
                 {submittingStatus ? 'Updating...' : `Confirm as ${statusDialog.targetStatus}`}
@@ -887,46 +891,10 @@ function DisputesInner() {
               </div>
             </div>
 
-            {/* Evidence & Chronological Notes */}
-            <div>
-              <label className="label-xs">Investigation & Timeline Notes</label>
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  maxHeight: 240,
-                  overflowY: 'auto',
-                  marginBottom: 12,
-                  paddingRight: 4,
-                }}
-              >
-                {selectedDispute.notes && selectedDispute.notes.length > 0 ? (
-                  selectedDispute.notes.map((note) => (
-                    <div
-                      key={note.id}
-                      style={{
-                        background: '#f9f9f9',
-                        border: '1px solid var(--line)',
-                        borderRadius: 8,
-                        padding: '8px 12px',
-                        fontSize: 12,
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--muted)', fontSize: 11, marginBottom: 4 }}>
-                        <span>{note.authorName || note.authorId}</span>
-                        <span>{new Date(note.createdAt).toLocaleString()}</span>
-                      </div>
-                      <div style={{ whiteSpace: 'pre-wrap' }}>{note.body}</div>
-                    </div>
-                  ))
-                ) : (
-                  <div style={{ fontSize: 12, color: 'var(--muted)', fontStyle: 'italic', padding: '12px 0' }}>
-                    No notes recorded yet.
-                  </div>
-                )}
-              </div>
-
+            <CaseRecord
+              caseId={selectedDispute.id}
+              version={`${selectedDispute.status}|${selectedDispute.assigneeId ?? ''}|${selectedDispute.notes?.length ?? 0}`}
+            >
               {/* Add Note Form */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <textarea
@@ -947,7 +915,7 @@ function DisputesInner() {
                   </button>
                 </div>
               </div>
-            </div>
+            </CaseRecord>
           </div>
         </Drawer>
       )}

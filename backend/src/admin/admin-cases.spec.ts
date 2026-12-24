@@ -28,6 +28,7 @@ describe('AdminOpsService - Support Case Management & Assignment', () => {
         create: jest.fn(),
         update: jest.fn(),
       },
+      caseEvent: { createMany: jest.fn() },
       supportCaseNote: {
         create: jest.fn().mockResolvedValue({ id: 'note-1' }),
       },
@@ -303,6 +304,20 @@ describe('AdminOpsService - Support Case Management & Assignment', () => {
   });
 
   describe('updateCase - assignment and status transitions', () => {
+    it('needs an outcome to close a case', async () => {
+      prisma.supportCase.findUnique.mockResolvedValue({
+        id: 'case-1',
+        status: SupportCaseStatus.OPEN,
+        assigneeId: null,
+      });
+      await expect(
+        service.updateCase(lead(), 'case-1', {
+          status: SupportCaseStatus.RESOLVED,
+        }),
+      ).rejects.toThrow('outcome');
+      expect(prisma.supportCase.update).not.toHaveBeenCalled();
+    });
+
     it('tells the new assignee, but not someone who takes a case themselves', async () => {
       const before = { id: 'case-1', title: 'Rude driver', assigneeId: null };
       prisma.supportCase.findUnique.mockResolvedValue({ ...before, notes: [] });
