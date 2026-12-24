@@ -52,8 +52,12 @@ export class SupportChatController {
 
   @Get('people')
   @RequirePermission('chat.reply')
-  people(@Query('q') q?: string) {
-    return this.chats.people(q ?? '');
+  people(
+    @Query('q') q?: string,
+    @Query('role', new ParseEnumPipe(ChatRole, { optional: true }))
+    role?: SupportChatRole,
+  ) {
+    return this.chats.people(q ?? '', role);
   }
 
   @Get(':role/:userId')

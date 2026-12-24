@@ -90,12 +90,14 @@ function Inner() {
     return () => clearTimeout(t);
   }, [loadList]);
 
+  const peopleRole =
+    filter === 'drivers' ? 'DRIVER' : filter === 'passengers' ? 'PASSENGER' : '';
   useEffect(() => {
     setPeople([]);
-    if (!canReply || term.length < 2) return;
+    if (!canReply || term.length === 1 || filter === 'waiting') return;
     let stale = false;
     const t = setTimeout(() => {
-      api<Person[]>(`/admin/support-chats/people?q=${encodeURIComponent(term)}`)
+      api<Person[]>(`/admin/support-chats/people?q=${encodeURIComponent(term)}${peopleRole && `&role=${peopleRole}`}`)
         .then((found) => !stale && setPeople(found))
         .catch(() => undefined);
     }, 250);
@@ -103,7 +105,7 @@ function Inner() {
       stale = true;
       clearTimeout(t);
     };
-  }, [term, canReply]);
+  }, [term, canReply, filter, peopleRole]);
 
   const open = (p: { userId: string; role: Role }) =>
     router.replace(`/messages?role=${p.role}&user=${p.userId}`);
@@ -114,7 +116,10 @@ function Inner() {
   return (
     <div>
       <h1 className="page-title">Live Chat</h1>
-      <p className="page-sub">Private conversations between drivers or passengers and the support team.</p>
+      <p className="page-sub">
+        Private conversations between drivers or passengers and the support team. Messages between a
+        passenger and their driver are under <Link href="/chat">Ride Chats</Link>.
+      </p>
       <div className={`live-chat ${current ? 'has-open' : ''}`}>
         <section className="panel live-chat-list" aria-label="Conversations">
           <input
@@ -192,7 +197,13 @@ function Inner() {
               onChanged={loadList}
             />
           ) : (
-            <p className="muted">Choose a conversation.</p>
+            <div className="muted">
+              <p>{canReply ? 'Pick a person on the left to write to them.' : 'Choose a conversation.'}</p>
+              <p>
+                Support writes first: the person gets a notification on their phone and answers by
+                opening it. The apps do not have a button to start a chat yet.
+              </p>
+            </div>
           )}
         </section>
       </div>

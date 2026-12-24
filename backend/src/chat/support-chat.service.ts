@@ -150,29 +150,38 @@ export class SupportChatService {
     }));
   }
 
-  /** Who a new conversation can be started with. */
-  async people(q: string) {
+  /** Who a new conversation can be started with: matches, or the newest. */
+  async people(q: string, role?: SupportChatRole) {
     const query = q.trim();
-    if (query.length < 2) return [];
+    if (query.length === 1) return [];
     const users = await this.prisma.user.findMany({
       where: {
         AND: [
-          matches(query),
+          query ? matches(query) : { isSuspended: false },
           { archivedAt: null },
           {
             OR: [
-              { passengerProfile: { isNot: null } },
-              { driverProfile: { isNot: null } },
+              ...(role === 'DRIVER'
+                ? []
+                : [{ passengerProfile: { isNot: null } }]),
+              ...(role === 'PASSENGER'
+                ? []
+                : [{ driverProfile: { isNot: null } }]),
             ],
           },
         ],
       },
       select: PERSON_SELECT,
+      orderBy: { createdAt: 'desc' },
       take: 20,
     });
     return users.flatMap((u) => [
-      ...(u.driverProfile ? [toPerson(u, 'DRIVER')] : []),
-      ...(u.passengerProfile ? [toPerson(u, 'PASSENGER')] : []),
+      ...(u.driverProfile && role !== 'PASSENGER'
+        ? [toPerson(u, 'DRIVER')]
+        : []),
+      ...(u.passengerProfile && role !== 'DRIVER'
+        ? [toPerson(u, 'PASSENGER')]
+        : []),
     ]);
   }
 
