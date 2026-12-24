@@ -16,7 +16,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [palette, setPalette] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [navQuery, setNavQuery] = useState('');
 
@@ -65,7 +64,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     current && current.tabs.length > 1 && current.tabs.some((t) => t.href.split('?')[0] === path);
 
   // Searching also finds tabs by name. A match on the group or item keeps the item.
-  const needle = collapsed ? '' : navQuery.trim().toLowerCase();
+  const needle = navQuery.trim().toLowerCase();
   const has = (text: string) => text.toLowerCase().includes(needle);
   const groups = allowed
     .map((g) => ({
@@ -87,51 +86,46 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
+    <div className="app-shell">
       {navOpen && <button className="nav-scrim" aria-label="Close menu" onClick={() => setNavOpen(false)} />}
-      <aside className={`sidebar ${collapsed ? 'collapsed' : ''} ${navOpen ? 'open' : ''}`}>
+      <aside className={`sidebar ${navOpen ? 'open' : ''}`}>
         <div className="brand">
           <BrandLogo size={36} />
-          {!collapsed && (
-            <div>
-              <h1>CAN-RIDE</h1>
-              <span>Admin Ops</span>
-            </div>
-          )}
-        </div>
-        {!collapsed && (
-          <div className="sidebar-search">
-            <input
-              type="search"
-              className="field"
-              placeholder="Search menu…"
-              aria-label="Search menu"
-              value={navQuery}
-              onChange={(e) => setNavQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setNavQuery('');
-                // Enter opens the first match.
-                if (e.key === 'Enter' && needle && groups.length) {
-                  router.push(groups[0].links[0].href);
-                  closeNav();
-                }
-              }}
-            />
+          <div>
+            <h1>CAN-RIDE</h1>
+            <span>Admin Ops</span>
           </div>
-        )}
+        </div>
+        <div className="sidebar-search">
+          <input
+            type="search"
+            className="field"
+            placeholder="Search menu…"
+            aria-label="Search menu"
+            value={navQuery}
+            onChange={(e) => setNavQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setNavQuery('');
+              // Enter opens the first match.
+              if (e.key === 'Enter' && needle && groups.length) {
+                router.push(groups[0].links[0].href);
+                closeNav();
+              }
+            }}
+          />
+        </div>
         <nav className="sidebar-nav" aria-label="Main navigation">
           {groups.map((g) => (
             <div className="nav-group" key={g.id}>
-              {!collapsed && <h3>{g.label}</h3>}
+              <h3>{g.label}</h3>
               {g.links.map((l) => (
                 <Link
                   key={l.href + l.label}
                   href={l.href}
                   className={`nav-item ${l.active ? 'active' : ''}`}
                   onClick={closeNav}
-                  title={collapsed ? l.label : undefined}
                 >
-                  {collapsed ? l.label.slice(0, 1) : l.label}
+                  {l.label}
                 </Link>
               ))}
             </div>
@@ -144,11 +138,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <div className="main">
         <header className="topbar">
           <button
-            className="btn ghost sm"
-            onClick={() => {
-              if (window.matchMedia('(max-width: 980px)').matches) setNavOpen((o) => !o);
-              else setCollapsed((c) => !c);
-            }}
+            className="btn ghost sm nav-toggle"
+            aria-label="Menu"
+            aria-expanded={navOpen}
+            onClick={() => setNavOpen((o) => !o)}
           >
             ☰
           </button>
