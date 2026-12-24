@@ -215,7 +215,12 @@ export class OfferPresentationService {
       promotion: promoDiscount,
       total,
       currency: snap.currency,
-      includesNote: 'Includes all taxes and fees',
+      // The released passenger app has no promo label of its own, but prints
+      // this note next to the price.
+      includesNote:
+        promoDiscount > 0
+          ? `Promo code: -$${promoDiscount.toFixed(2)}`
+          : 'Includes all taxes and fees',
       ridePriceNote: 'Includes waiting time, toll roads (if any) and taxes.',
       marketplaceFeeNote: 'Platform fee for booking and support.',
     };

@@ -35,6 +35,7 @@ describe('promo codes', () => {
     expect(shown.total).toBe(110);
     expect(shown.originalTotal).toBe(120);
     expect(shown.discount).toBe(10);
+    expect(shown.includesNote).toBe('Promo code: -$10.00');
   });
 
   it('stays correct in the app when a return discount also applies', () => {
