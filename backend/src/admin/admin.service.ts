@@ -4485,17 +4485,26 @@ export class AdminOpsService {
     });
   }
 
+  /** Passenger loyalty and promo results. Counts completed, real rides only. */
   async growthStats() {
-    const promos = await this.prisma.promoCode.findMany();
-    const rides = await this.reporting.ride.findMany({
-      where: { promoCode: { not: null } },
-      select: {
-        promoCode: true,
-        createdAt: true,
-        status: true,
-        priceSnapshot: true,
-      },
-    });
+    const completed = { status: RideStatus.COMPLETED, isTest: false };
+    const [promos, rides, referrals, pax] = await Promise.all([
+      this.prisma.promoCode.findMany({ orderBy: { createdAt: 'desc' } }),
+      this.reporting.ride.findMany({
+        where: { ...completed, promoCode: { not: null } },
+        select: { promoCode: true, priceSnapshot: true },
+      }),
+      this.prisma.referralRedemption.aggregate({
+        _count: true,
+        _sum: { creditAmount: true },
+      }),
+      this.reporting.passengerProfile.findMany({
+        select: {
+          isVip: true,
+          _count: { select: { rides: { where: completed } } },
+        },
+      }),
+    ]);
     const usage: Record<string, { rides: number; discount: number }> = {};
     for (const r of rides) {
       const code = r.promoCode ?? '';
@@ -4503,36 +4512,32 @@ export class AdminOpsService {
       usage[code].rides += 1;
       usage[code].discount += snapField(r.priceSnapshot, 'promoDiscount');
     }
-    const referrals = await this.prisma.referralRedemption.findMany();
-    const pax = await this.reporting.passengerProfile.findMany({
-      select: {
-        id: true,
-        isVip: true,
-        createdAt: true,
-        _count: { select: { rides: true } },
-      },
-    });
-    const returning = pax.filter((p) => p._count.rides >= 2).length;
+    const rode = pax.filter((p) => p._count.rides >= 1).length;
+    const returned = pax.filter((p) => p._count.rides >= 2).length;
+    const vip = pax.filter((p) => p.isVip).length;
+    const pct = (n: number, of: number) =>
+      of ? Math.round((n / of) * 1000) / 10 : 0;
     return {
-      promos: promos.map((p) => ({
-        ...p,
-        usage: usage[p.code] ?? { rides: 0, discount: 0 },
-      })),
+      passengers: {
+        total: pax.length,
+        rode,
+        returned,
+        repeatRate: pct(returned, rode),
+      },
+      vip: { active: vip, share: pct(vip, pax.length) },
       referrals: {
-        count: referrals.length,
-        firstRide: referrals.filter((r) => r.creditAmount > 0).length,
+        count: referrals._count,
+        credit: round2(referrals._sum.creditAmount ?? 0),
       },
-      vip: {
-        active: pax.filter((p) => p.isVip).length,
-        conversion: pax.length
-          ? Math.round(
-              (pax.filter((p) => p.isVip).length / pax.length) * 1000,
-            ) / 10
-          : 0,
-      },
-      repeatRideRate: pax.length
-        ? Math.round((returning / pax.length) * 1000) / 10
-        : 0,
+      promos: promos.map((p) => ({
+        id: p.id,
+        code: p.code,
+        percentOff: p.percentOff,
+        amountOff: p.amountOff,
+        active: p.active,
+        rides: usage[p.code]?.rides ?? 0,
+        discount: round2(usage[p.code]?.discount ?? 0),
+      })),
     };
   }
 
@@ -5353,10 +5358,37 @@ export class AdminOpsService {
     });
   }
 
-  listCampaigns() {
-    return this.prisma.notificationCampaign.findMany({
+  /** Past broadcasts, with the result that was recorded when each was sent. */
+  async listCampaigns() {
+    const rows = await this.prisma.notificationCampaign.findMany({
       orderBy: { createdAt: 'desc' },
       take: 50,
+    });
+    const logs = await this.prisma.auditLog.findMany({
+      where: {
+        action: 'NOTIFICATION_SEND',
+        resource: 'NotificationCampaign',
+        resourceId: { in: rows.map((r) => r.id) },
+      },
+      select: {
+        resourceId: true,
+        meta: true,
+        actor: { select: { email: true } },
+      },
+    });
+    const byId = new Map(logs.map((l) => [l.resourceId, l]));
+    return rows.map((r) => {
+      const log = byId.get(r.id);
+      const meta = (log?.meta ?? {}) as Record<string, unknown>;
+      const num = (k: string) =>
+        typeof meta[k] === 'number' ? meta[k] : undefined;
+      return {
+        ...r,
+        sentBy: log?.actor?.email ?? null,
+        sent: num('sent'),
+        failed: num('failed'),
+        noContact: num('noContact'),
+      };
     });
   }
 
