@@ -8,6 +8,7 @@ import {
   IsEnum,
   IsIn,
   IsInt,
+  IsISO8601,
   IsNumber,
   IsObject,
   IsOptional,
@@ -280,6 +281,34 @@ export class CaseCreateDto {
   @IsOptional()
   @IsString()
   paymentId?: string;
+}
+
+export class PatchPromoDto {
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  @Max(100)
+  percentOff?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  amountOff?: number;
+
+  /** null removes the limit. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  maxUses?: number | null;
+
+  /** null removes the end date. */
+  @IsOptional()
+  @IsISO8601()
+  endsAt?: string | null;
 }
 
 export class BroadcastDto {

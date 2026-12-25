@@ -1,10 +1,116 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { api } from '../../../lib/api';
-import { Chip } from '../../../components/ui';
+import { useEffect, useState, type FormEvent } from 'react';
+import { api, hasPermission } from '../../../lib/api';
+import { useAuth } from '../../../lib/auth';
+import { Chip, Modal, money } from '../../../components/ui';
 import { DataGrid } from '../../../components/data-grid';
 
+type Promo = {
+  id: string;
+  code: string;
+  percentOff: number | null;
+  amountOff: number | null;
+  maxUses: number | null;
+  usedCount: number;
+  active: boolean;
+  endsAt: string | null;
+};
+
+const as = (r: Record<string, unknown>) => r as unknown as Promo;
+
+function status(p: Promo): 'Active' | 'Off' | 'Expired' | 'Used up' {
+  if (!p.active) return 'Off';
+  if (p.endsAt && new Date(p.endsAt) < new Date()) return 'Expired';
+  if (p.maxUses != null && p.usedCount >= p.maxUses) return 'Used up';
+  return 'Active';
+}
+
+/** yyyy-mm-dd in the viewer's time zone, for a date input. */
+function dateInput(iso: string | null) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+const lossWarning = (percentOff: number) =>
+  percentOff > 40
+    ? 'CAN-RIDE pays the discount and still pays the driver in full. Above 40% this ' +
+      'is more than the fee and commission combined, so each ride loses money.'
+    : '';
+
+function EditPromo({ promo, onClose, onSaved }: { promo: Promo; onClose: () => void; onSaved: () => void }) {
+  const isPercent = promo.percentOff != null;
+  const [value, setValue] = useState(String(promo.percentOff ?? promo.amountOff ?? ''));
+  const [maxUses, setMaxUses] = useState(promo.maxUses == null ? '' : String(promo.maxUses));
+  const [ends, setEnds] = useState(dateInput(promo.endsAt));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const n = Number(value);
+    if (isPercent ? !(n >= 1 && n <= 100) : !(n > 0)) {
+      setErr(isPercent ? 'Percent off must be between 1 and 100' : 'Amount off must be more than 0');
+      return;
+    }
+    const limit = maxUses.trim() ? Number(maxUses) : null;
+    if (limit != null && !(Number.isInteger(limit) && limit >= 1)) {
+      setErr('Maximum uses must be a whole number, or empty for no limit');
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    try {
+      await api(`/admin/promos/${promo.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          [isPercent ? 'percentOff' : 'amountOff']: n,
+          maxUses: limit,
+          // Unchanged dates are left out, so their exact time is kept.
+          ...(ends === dateInput(promo.endsAt)
+            ? {}
+            : { endsAt: ends ? new Date(`${ends}T23:59:59`).toISOString() : null }),
+        }),
+      });
+      onSaved();
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : String(ex));
+      setBusy(false);
+    }
+  }
+
+  const warning = isPercent ? lossWarning(Number(value)) : '';
+  return (
+    <Modal title={`Edit ${promo.code}`} onClose={onClose}>
+      <form onSubmit={save}>
+        <p className="muted">Changes apply to new rides only. Rides already requested keep their discount.</p>
+        <label>
+          <span className="label-xs muted">{isPercent ? 'Percent off' : 'Amount off (CAD)'}</span>
+          <input className="field" type="number" step="any" value={value} onChange={(e) => setValue(e.target.value)} />
+        </label>
+        {warning && <p className="muted" style={{ color: 'var(--brand)' }}>{warning}</p>}
+        <label>
+          <span className="label-xs muted">Maximum uses (empty = no limit, used {promo.usedCount} so far)</span>
+          <input className="field" type="number" min={1} step={1} value={maxUses} onChange={(e) => setMaxUses(e.target.value)} />
+        </label>
+        <label>
+          <span className="label-xs muted">Last day (empty = no end date)</span>
+          <input className="field" type="date" value={ends} onChange={(e) => setEnds(e.target.value)} />
+        </label>
+        {err && <p className="err">{err}</p>}
+        <div className="row" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
+          <button type="button" className="btn ghost sm" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="btn sm" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export default function PromosPage() {
+  const { me } = useAuth();
+  const canEdit = hasPermission(me?.permissions, 'promos.edit');
+  const [editing, setEditing] = useState<Promo | null>(null);
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [code, setCode] = useState('');
   const [pct, setPct] = useState('10');
@@ -40,18 +146,25 @@ export default function PromosPage() {
       setErr('Percent off must be between 1 and 100');
       return;
     }
-    const warning =
-      percentOff > 40
-        ? '\n\nCAN-RIDE pays the discount and still pays the driver in full. Above 40% this ' +
-          'is more than the fee and commission combined, so each ride loses money.'
-        : '';
-    if (!window.confirm(`Create ${code.trim().toUpperCase()} for ${percentOff}% off the ride fare?${warning}`)) {
+    const warning = lossWarning(percentOff);
+    if (!window.confirm(`Create ${code.trim().toUpperCase()} for ${percentOff}% off the ride fare?${warning && `\n\n${warning}`}`)) {
       return;
     }
     await run(api('/admin/promos', { method: 'POST', body: JSON.stringify({ code: code.trim(), percentOff }) }));
   }
   async function toggle(id: string, active: boolean) {
     await run(api(`/admin/promos/${id}`, { method: 'PATCH', body: JSON.stringify({ active: !active }) }));
+  }
+  async function remove(p: Promo) {
+    if (
+      !window.confirm(
+        `Delete ${p.code}?\n\nPassengers can no longer use it, and it leaves the promo results on the Retention page. ` +
+          'Rides that already use it keep their discount.\n\nThis cannot be undone. To stop it for now, use "Turn off" instead.',
+      )
+    ) {
+      return;
+    }
+    await run(api(`/admin/promos/${p.id}`, { method: 'DELETE' }));
   }
   return (
     <div>
@@ -67,7 +180,8 @@ export default function PromosPage() {
         error={err}
         persistKey="promos"
         onRefresh={load}
-        toolbar={(
+        selectable={false}
+        toolbar={canEdit && (
           <div className="row">
             <input className="field" style={{ width: 160, margin: 0 }} placeholder="CODE" value={code} onChange={(e) => setCode(e.target.value)} />
             <input className="field" style={{ width: 80, margin: 0 }} value={pct} onChange={(e) => setPct(e.target.value)} />
@@ -76,26 +190,54 @@ export default function PromosPage() {
         )}
         columns={[
           { key: 'code', label: 'Code', type: 'text' },
-          { key: 'percentOff', label: '% off', type: 'number' },
-          { key: 'amountOff', label: 'Amount off', type: 'number' },
+          {
+            key: 'discount',
+            label: 'Discount',
+            type: 'text',
+            getValue: (r) => (as(r).percentOff != null ? `${as(r).percentOff}%` : money(as(r).amountOff ?? undefined)),
+          },
           {
             key: 'active',
             label: 'Status',
-            type: 'boolean',
-            render: (r) => <Chip tone={r.active ? 'ok' : 'default'}>{r.active ? 'active' : 'off'}</Chip>,
+            type: 'enum',
+            getValue: (r) => status(as(r)),
+            render: (r) => <Chip tone={status(as(r)) === 'Active' ? 'ok' : 'default'}>{status(as(r))}</Chip>,
           },
           { key: 'usedCount', label: 'Uses', type: 'text', getValue: (r) => `${r.usedCount}/${r.maxUses ?? '∞'}` },
           {
+            key: 'endsAt',
+            label: 'Last day',
+            type: 'date',
+            filterable: false,
+            render: (r) => (r.endsAt ? new Date(String(r.endsAt)).toLocaleDateString() : 'No end date'),
+          },
+          ...(canEdit ? [{
             key: 'act',
-            label: '',
+            label: 'Actions',
             filterable: false,
             sortable: false,
-            render: (r) => (
-              <button className="btn ghost sm" onClick={() => toggle(String(r.id), Boolean(r.active))}>Toggle</button>
+            render: (r: Record<string, unknown>) => (
+              <div className="row" style={{ flexWrap: 'nowrap' }}>
+                <button className="btn ghost sm" onClick={() => setEditing(as(r))}>Edit</button>
+                <button className="btn ghost sm" onClick={() => toggle(String(r.id), Boolean(r.active))}>
+                  {r.active ? 'Turn off' : 'Turn on'}
+                </button>
+                <button className="btn danger sm" onClick={() => remove(as(r))}>Delete</button>
+              </div>
             ),
-          },
+          }] : []),
         ]}
       />
+      {editing && (
+        <EditPromo
+          promo={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            load();
+          }}
+        />
+      )}
     </div>
   );
 }

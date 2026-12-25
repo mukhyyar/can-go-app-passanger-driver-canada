@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AdminCreateUserDto } from './admin.dto';
+import { AdminCreateUserDto, PatchPromoDto } from './admin.dto';
 import {
   canOpenCase,
   holds,
@@ -4232,15 +4232,25 @@ export class AdminOpsService {
   async patchPromo(
     adminId: string,
     id: string,
-    data: { active?: boolean; maxUses?: number; endsAt?: string | null },
+    data: PatchPromoDto,
     ip?: string,
   ) {
     const before = await this.prisma.promoCode.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Promo not found');
+    if (
+      (data.percentOff != null && before.percentOff == null) ||
+      (data.amountOff != null && before.amountOff == null)
+    ) {
+      throw new BadRequestException(
+        'A code cannot change between a percentage and a fixed amount',
+      );
+    }
     const row = await this.prisma.promoCode.update({
       where: { id },
       data: {
-        active: data.active,
+        active: data.active ?? undefined,
+        percentOff: data.percentOff ?? undefined,
+        amountOff: data.amountOff ?? undefined,
         maxUses: data.maxUses,
         endsAt:
           data.endsAt === undefined
@@ -4256,6 +4266,15 @@ export class AdminOpsService {
       after: row,
     });
     return row;
+  }
+
+  /** Rides keep their own copy of the discount, so they are not affected. */
+  async deletePromo(adminId: string, id: string, ip?: string) {
+    const before = await this.prisma.promoCode.findUnique({ where: { id } });
+    if (!before) throw new NotFoundException('Promo not found');
+    await this.prisma.promoCode.delete({ where: { id } });
+    await this.audit(adminId, 'PROMO_DELETE', 'PromoCode', id, { ip, before });
+    return { ok: true };
   }
 
   listCmsPages(kind?: string) {

@@ -35,6 +35,7 @@ import { DriverCancellationService } from '../marketplace/driver-cancellation.se
 import {
   AdminCreateUserDto,
   BroadcastDto,
+  PatchPromoDto,
   BulkSuspendDto,
   CaseCreateDto,
   FareRuleDto,
@@ -780,10 +781,20 @@ export class AdminOpsController {
   patchPromo(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
-    @Body() dto: { active?: boolean; maxUses?: number; endsAt?: string | null },
+    @Body() dto: PatchPromoDto,
     @Req() req: { ip?: string },
   ) {
     return this.ops.patchPromo(user.id, id, dto, req.ip);
+  }
+
+  @Delete('promos/:id')
+  @RequirePermission('promos.edit')
+  deletePromo(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Req() req: { ip?: string },
+  ) {
+    return this.ops.deletePromo(user.id, id, req.ip);
   }
 
   @Get('cms/pages')

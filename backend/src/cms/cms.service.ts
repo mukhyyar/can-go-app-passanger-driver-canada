@@ -188,7 +188,8 @@ export class PromoService {
   }
 
   async incrementUse(id: string) {
-    await this.prisma.promoCode.update({
+    // updateMany: the code may have been deleted while the ride was created.
+    await this.prisma.promoCode.updateMany({
       where: { id },
       data: { usedCount: { increment: 1 } },
     });
