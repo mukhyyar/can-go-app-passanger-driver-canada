@@ -6,6 +6,8 @@ import { PrismaService } from '../prisma/prisma.service';
 export interface SendTemplateOptions {
   eventId?: string;
   userId?: string;
+  /** Throw the reason when the email cannot be sent, instead of returning false. */
+  throwOnError?: boolean;
 }
 
 type MailPayload = {
@@ -81,10 +83,14 @@ export class EmailService {
     opts?: SendTemplateOptions,
   ): Promise<boolean> {
     if (!this.configService.get<boolean>('email.enabled')) {
+      if (opts?.throwOnError) {
+        throw new Error('Email is turned off on the server (EMAIL_ENABLED)');
+      }
       return false;
     }
     if (!to || to.endsWith('@anonymized.invalid')) {
       this.logger.debug(`Skipping email to ${to}`);
+      if (opts?.throwOnError) throw new Error('No usable email address');
       return false;
     }
 
@@ -263,6 +269,7 @@ export class EmailService {
           }
         }
       }
+      if (opts?.throwOnError) throw err;
     } finally {
       if (opts?.eventId) {
         this.inFlightEventIds.delete(opts.eventId);

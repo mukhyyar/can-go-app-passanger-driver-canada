@@ -156,7 +156,7 @@ function NotificationsInner() {
     setBusy(true);
     setMsg(null);
     try {
-      const res = await api<{ sent: number; recipients?: number }>(
+      const res = await api<{ sent: number; recipients?: number; failed?: number; noContact?: number; error?: string }>(
         '/admin/notifications/send',
         {
           method: 'POST',
@@ -172,9 +172,14 @@ function NotificationsInner() {
           }),
         },
       );
+      const contact = channelParam === 'sms' ? 'phone number' : 'email address';
       setMsg({
-        text: `Successfully dispatched to ${res.sent} recipient(s) (target audience: ~${res.recipients ?? estimate ?? '—'})`,
-        tone: 'ok',
+        text: [
+          `Sent to ${res.sent} of ${res.recipients ?? estimate ?? '—'} recipient(s).`,
+          res.failed ? `${res.failed} failed: ${res.error ?? 'unknown error'}.` : '',
+          res.noContact ? `${res.noContact} skipped, no ${contact} on the account.` : '',
+        ].filter(Boolean).join(' '),
+        tone: channelParam === 'push' || (res.sent > 0 && !res.failed) ? 'ok' : 'bad',
       });
       loadDeliveries();
     } catch (e) {
@@ -897,7 +902,7 @@ function NotificationsInner() {
                 </div>
               )}
               <div style={{ fontSize: 13, color: '#1f2937', whiteSpace: 'pre-wrap', lineHeight: 1.4 }}>
-                {selectedDelivery.body || '(No message body text recorded)'}
+                {selectedDelivery.body || (typeof selectedDelivery.dataJson?.text === 'string' && selectedDelivery.dataJson.text) || '(No message body text recorded)'}
               </div>
             </div>
 
@@ -909,7 +914,7 @@ function NotificationsInner() {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 12 }}>
                 <div>
                   <span style={{ color: 'var(--muted)' }}>Provider:</span>{' '}
-                  <strong>{selectedDelivery.provider || 'FCM'}</strong>
+                  <strong>{selectedDelivery.provider || ({ sms: 'Twilio', email: 'Email' }[selectedDelivery.channel ?? ''] ?? 'FCM')}</strong>
                 </div>
                 <div>
                   <span style={{ color: 'var(--muted)' }}>Template Key:</span>{' '}

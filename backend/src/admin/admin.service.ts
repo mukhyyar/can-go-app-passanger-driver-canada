@@ -5413,64 +5413,50 @@ export class AdminOpsService {
       userIds: dto.userIds,
     });
     let sent = 0;
+    let failed = 0;
+    let noContact = 0;
+    let error: string | undefined;
     for (const u of users) {
-      if (dto.channel === 'sms' && u.phoneE164) {
-        try {
-          await this.sms.sendSms(u.phoneE164, dto.body);
-          await this.notifications.logDelivery({
-            userId: u.id,
-            channel: 'sms',
-            title: dto.title,
-            body: dto.body,
-            status: 'sent',
-            templateKey: dto.templateKey,
-          });
-          sent += 1;
-        } catch {
-          await this.notifications.logDelivery({
-            userId: u.id,
-            channel: 'sms',
-            title: dto.title,
-            body: dto.body,
-            status: 'failed',
-          });
+      if (dto.channel === 'sms' || dto.channel === 'email') {
+        const to = dto.channel === 'sms' ? u.phoneE164 : u.email;
+        if (!to) {
+          noContact += 1;
+          continue;
         }
-      } else if (dto.channel === 'email' && u.email) {
-        let delivered = false;
+        let failure: string | undefined;
         try {
-          delivered =
-            (await this.email?.sendTemplate(
+          if (dto.channel === 'sms') {
+            await this.sms.sendSms(to, dto.body);
+          } else {
+            if (!this.email) throw new Error('Email service is not available');
+            const delivered = await this.email.sendTemplate(
               dto.templateKey ?? 'admin_broadcast',
-              u.email,
+              to,
               dto.title,
               broadcastEmailHtml(dto.title, dto.body),
-            )) === true;
-        } catch {
-          delivered = false;
+              { throwOnError: true },
+            );
+            if (!delivered) throw new Error('Email was not sent');
+          }
+          sent += 1;
+        } catch (e) {
+          failure = (e instanceof Error ? e.message : String(e)).slice(0, 255);
+          failed += 1;
+          error ??= failure;
         }
-        try {
-          await this.notifications.logDelivery({
+        // A logging problem must not stop the rest of the broadcast.
+        await this.notifications
+          .logDelivery({
             userId: u.id,
-            channel: 'email',
+            channel: dto.channel,
             title: dto.title,
             body: dto.body,
-            status: delivered ? 'sent' : 'failed',
+            status: failure ? 'failed' : 'sent',
+            errorCode: failure,
             templateKey: dto.templateKey,
-          });
-          if (delivered) sent += 1;
-        } catch {
-          await this.notifications.logDelivery({
-            userId: u.id,
-            channel: 'email',
-            title: dto.title,
-            body: dto.body,
-            status: 'failed',
-          });
-        }
-      } else if (
-        dto.channel === 'push' ||
-        (dto.channel !== 'sms' && dto.channel !== 'email')
-      ) {
+          })
+          .catch(() => undefined);
+      } else {
         const result = await this.notifications.sendToUser({
           userId: u.id,
           title: dto.title,
@@ -5497,10 +5483,17 @@ export class AdminOpsService {
       'NotificationCampaign',
       campaign.id,
       {
-        meta: { sent, segment: dto.segment },
+        meta: { sent, failed, noContact, segment: dto.segment },
       },
     );
-    return { campaign, sent, recipients: users.length };
+    return {
+      campaign,
+      sent,
+      failed,
+      noContact,
+      error,
+      recipients: users.length,
+    };
   }
 
   async estimateBroadcast(dto: {

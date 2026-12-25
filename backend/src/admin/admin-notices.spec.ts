@@ -78,6 +78,7 @@ describe('AdminOpsService.sendBroadcast (email)', () => {
       'a@example.com',
       dto.title,
       expect.any(String),
+      { throwOnError: true },
     );
     expect(res.sent).toBe(1);
     expect(res.recipients).toBe(3);
