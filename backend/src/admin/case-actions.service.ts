@@ -177,6 +177,12 @@ export class CaseActionsService implements OnModuleInit, OnModuleDestroy {
         `Your driver account is suspended${until ? ` until ${day(until)}` : ''}: ${reason}`,
         'driver.suspended',
       );
+      void this.notifications.textSuspension(
+        driver.userId,
+        driver.user.phoneE164,
+        reason,
+        until ? day(until) : undefined,
+      );
       if (driver.user.email) {
         void this.emails
           .sendAccountSuspended(
@@ -385,7 +391,12 @@ export class CaseActionsService implements OnModuleInit, OnModuleDestroy {
             fullName: true,
             approvalStatus: true,
             user: {
-              select: { email: true, isSuspended: true, suspendedUntil: true },
+              select: {
+                email: true,
+                phoneE164: true,
+                isSuspended: true,
+                suspendedUntil: true,
+              },
             },
           },
         },

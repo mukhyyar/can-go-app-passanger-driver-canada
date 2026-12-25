@@ -41,6 +41,7 @@ function build(
           approvalStatus: 'APPROVED',
           user: {
             email: null,
+            phoneE164: '+16045550199',
             isSuspended: over.suspended ?? false,
             suspendedUntil: null,
           },
@@ -69,7 +70,10 @@ function build(
     issueWarning: jest.fn().mockResolvedValue({ warningNumber: 2 }),
     terminateDriver: jest.fn(),
   };
-  const notifications: any = { sendToUser: jest.fn().mockResolvedValue({}) };
+  const notifications: any = {
+    sendToUser: jest.fn().mockResolvedValue({}),
+    textSuspension: jest.fn().mockResolvedValue(undefined),
+  };
   const chats: any = { reply: jest.fn().mockResolvedValue({ alert: 'sent' }) };
   const service = new CaseActionsService(
     prisma,
@@ -83,7 +87,7 @@ function build(
     type: CaseActionType,
     days?: number,
   ) => service.act(actor, 'case-abc123', { type, reason: 'Rude', days });
-  return { prisma, discipline, chats, service, act };
+  return { prisma, discipline, notifications, chats, service, act };
 }
 
 describe('CaseActionsService', () => {
@@ -123,8 +127,14 @@ describe('CaseActionsService', () => {
   });
 
   it('suspends until a date and signs the driver out', async () => {
-    const { act, prisma } = build();
+    const { act, prisma, notifications } = build();
     await act(boss, 'SUSPENSION', 7);
+    expect(notifications.textSuspension).toHaveBeenCalledWith(
+      'du',
+      '+16045550199',
+      'Rude',
+      expect.any(String),
+    );
     const { data } = prisma.user.update.mock.calls[0][0];
     expect(data.isSuspended).toBe(true);
     expect((data.suspendedUntil - Date.now()) / 86_400_000).toBeCloseTo(7, 2);

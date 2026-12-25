@@ -11,6 +11,7 @@ describe('suspending an account', () => {
       id: 'u1',
       role: UserRole.PASSENGER,
       email: 'pat@example.com',
+      phoneE164: '+16045550199',
       isSuspended: false,
       passengerProfile: { fullName: 'Pat' },
       driverProfile: null,
@@ -27,17 +28,18 @@ describe('suspending an account', () => {
       auditLog: { create: jest.fn().mockResolvedValue({}) },
     };
     const push = jest.fn().mockResolvedValue({ sent: 1 });
+    const text = jest.fn().mockResolvedValue(undefined);
     const mail = jest.fn().mockResolvedValue(undefined);
     const args: any[] = Array(13).fill({});
     args[0] = prisma;
-    args[2] = { sendToUser: push };
+    args[2] = { sendToUser: push, textSuspension: text };
     args[12] = { sendAccountSuspended: mail };
     const service: AdminOpsService = new (AdminOpsService as any)(...args);
-    return { service, push, mail };
+    return { service, push, text, mail };
   }
 
-  it('tells the person by push and email', async () => {
-    const { service, push, mail } = setup();
+  it('tells the person by push, SMS and email', async () => {
+    const { service, push, text, mail } = setup();
     await service.setSuspended('admin', 'u1', true, 'Fraud: fake card');
     expect(push).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -46,6 +48,7 @@ describe('suspending an account', () => {
         body: 'Your CAN-RIDE account is suspended: Fraud: fake card',
       }),
     );
+    expect(text).toHaveBeenCalledWith('u1', '+16045550199', 'Fraud: fake card');
     expect(mail).toHaveBeenCalledWith(
       'u1',
       'Pat',
@@ -67,7 +70,8 @@ describe('suspending an account', () => {
     );
     const again = setup({ isSuspended: true });
     await again.service.setSuspended('admin', 'u1', true, 'Duplicate');
-    for (const { push, mail } of [quiet, again]) {
+    for (const { push, text, mail } of [quiet, again]) {
+      expect(text).not.toHaveBeenCalled();
       expect(push).not.toHaveBeenCalled();
       expect(mail).not.toHaveBeenCalled();
     }
@@ -82,9 +86,10 @@ describe('suspending an account', () => {
   });
 
   it('tells them when the account is active again', async () => {
-    const { service, push, mail } = setup({ isSuspended: true });
+    const { service, push, text, mail } = setup({ isSuspended: true });
     await service.setSuspended('admin', 'u1', false, 'Cleared');
     expect(push.mock.calls[0][0].title).toBe('Account Reactivated');
+    expect(text).not.toHaveBeenCalled();
     expect(mail).not.toHaveBeenCalled();
   });
 

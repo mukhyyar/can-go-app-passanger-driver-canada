@@ -72,7 +72,7 @@ export function SuspendUserModal({
       {suspending && (
         <label className="row muted">
           <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
-          Tell the user by notification and email. They will see the reason you write.
+          Tell the user by notification, SMS and email. They will see the reason you write.
         </label>
       )}
       <div className="row" style={{ marginTop: 12, justifyContent: 'flex-end' }}>

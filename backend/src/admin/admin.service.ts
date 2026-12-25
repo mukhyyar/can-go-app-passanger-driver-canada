@@ -1653,6 +1653,9 @@ export class AdminOpsService {
           },
         })
         .catch(() => undefined);
+      if (isSuspended) {
+        void this.notifications.textSuspension(userId, user.phoneE164, reason);
+      }
       if (isSuspended && user.email) {
         const isDriver = user.role === UserRole.DRIVER;
         const profile = isDriver ? user.driverProfile : user.passengerProfile;

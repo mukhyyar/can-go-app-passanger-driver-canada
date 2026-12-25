@@ -887,7 +887,7 @@ export function DriverCancellationManager() {
           <div style={{ backgroundColor: '#fff', borderRadius: 12, padding: 24, maxWidth: 500, width: 'calc(100vw - 24px)', boxSizing: 'border-box', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}>
             <h3 style={{ margin: '0 0 12px', fontSize: 18, fontWeight: 700, color: '#b91c1c' }}>Suspend Driver Account</h3>
             <p style={{ margin: '0 0 16px', color: '#4b5563', fontSize: 14 }}>
-              Are you sure you want to suspend <strong>{suspendModalDriver.fullName}</strong>? The driver will be kicked offline and disqualified from receiving bookings. They are told by notification and email, including the reason below.
+              Are you sure you want to suspend <strong>{suspendModalDriver.fullName}</strong>? The driver will be kicked offline and disqualified from receiving bookings. They are told by notification, SMS and email, including the reason below.
             </p>
             <div style={{ marginBottom: 20 }}>
               <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 4 }}>

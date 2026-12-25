@@ -959,7 +959,7 @@ export function KycReviewWorkspace({ driverId }: { driverId: string }) {
       {dialog?.kind === 'suspend' && (
         <ReasonConfirmDialog
           title="Suspend driver?"
-          hint="The driver is told by notification and email. They will see the reason, not the note."
+          hint="The driver is told by notification, SMS and email. They will see the reason, not the note."
           confirmLabel="Suspend"
           danger
           busy={busy}

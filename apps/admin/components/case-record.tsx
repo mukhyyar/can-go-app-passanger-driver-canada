@@ -65,7 +65,7 @@ const ACTIONS: Record<
   SUSPENSION: {
     button: 'Suspend',
     title: 'Suspend the account',
-    hint: 'The driver is signed out at once and told by notification and email.',
+    hint: 'The driver is signed out at once and told by notification, SMS and email.',
     reason: 'Reason for the suspension',
     confirm: 'Suspend account',
     danger: true,

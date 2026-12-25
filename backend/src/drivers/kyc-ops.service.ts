@@ -1400,6 +1400,13 @@ export class KycOpsService {
         data: { type: 'driver.suspended' },
       })
       .catch(() => undefined);
+    if (!driver.user.isSuspended) {
+      void this.notifications.textSuspension(
+        driver.userId,
+        driver.user.phoneE164,
+        dto.reason,
+      );
+    }
     if (driver.user.email) {
       void this.emailEvents?.sendAccountSuspended(
         driver.userId,

@@ -1,8 +1,15 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppRole, Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { FirebaseService } from '../firebase/firebase.service';
+import {
+  SMS_PROVIDER,
+  type SmsProvider,
+} from '../providers/sms/sms-provider.interface';
+
+/** Keeps a plain-English text to two SMS segments. */
+const MAX_SMS_REASON = 160;
 
 export type AppRoleValue = 'PASSENGER' | 'DRIVER' | 'PASSENGER_WEB';
 
@@ -31,6 +38,7 @@ export class NotificationsService {
     private readonly prisma: PrismaService,
     private readonly firebase: FirebaseService,
     @Optional() private readonly config?: ConfigService,
+    @Optional() @Inject(SMS_PROVIDER) private readonly sms?: SmsProvider,
   ) {}
 
   resolveTargetRoles(payload: {
@@ -200,6 +208,44 @@ export class NotificationsService {
         errorCode: input.errorCode,
       },
     });
+  }
+
+  /**
+   * Texts a suspended person. The apps show no push while they are open, and
+   * a suspended account cannot sign in to read its notifications. Never throws.
+   */
+  async textSuspension(
+    userId: string,
+    phoneE164: string | null | undefined,
+    reason: string,
+    until?: string,
+  ) {
+    if (!this.sms || !phoneE164) return;
+    const why = reason.replace(/\s+/g, ' ').trim();
+    const text = `CAN-RIDE: Your account is suspended${until ? ` until ${until}` : ''}. Reason: ${
+      why.length > MAX_SMS_REASON
+        ? `${why.slice(0, MAX_SMS_REASON - 3)}...`
+        : why
+    }\nQuestions? support@can-rides.ca`;
+    let result: { status: string; providerMsgId?: string; errorCode?: string };
+    try {
+      const { providerMessageId } = await this.sms.sendSms(phoneE164, text);
+      result = { status: 'sent', providerMsgId: providerMessageId };
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      this.logger.warn(`Suspension SMS failed for user=${userId}: ${error}`);
+      result = { status: 'failed', errorCode: error.slice(0, 255) };
+    }
+    // No title or body: rows with those also fill the person's in-app list.
+    await this.logDelivery({
+      userId,
+      channel: 'sms',
+      templateKey: 'account.suspended',
+      dataJson: { text },
+      ...result,
+    }).catch((e: unknown) =>
+      this.logger.warn(`Suspension SMS not logged: ${String(e)}`),
+    );
   }
 
   /** Send FCM to device tokens for a user matching target appRole; cleans invalid tokens. */

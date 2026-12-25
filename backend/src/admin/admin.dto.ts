@@ -77,7 +77,7 @@ export class SuspendDto {
   @MinLength(4)
   reason!: string;
 
-  /** Push and email the person, including the reason. Defaults to true. */
+  /** Push, text and email the person, including the reason. Defaults to true. */
   @IsOptional()
   @IsBoolean()
   notify?: boolean;
@@ -113,7 +113,7 @@ export class BulkSuspendDto {
   @MinLength(4)
   reason!: string;
 
-  /** Push and email the person, including the reason. Defaults to true. */
+  /** Push, text and email the person, including the reason. Defaults to true. */
   @IsOptional()
   @IsBoolean()
   notify?: boolean;
