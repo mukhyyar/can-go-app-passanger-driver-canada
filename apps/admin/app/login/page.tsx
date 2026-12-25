@@ -4,7 +4,6 @@ import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../lib/auth';
 import { BrandLogo } from '../../components/brand-logo';
-import { LiveFleetMap } from '../../components/login/LiveFleetMap';
 
 export default function LoginPage() {
   const { login, token, ready } = useAuth();
@@ -35,28 +34,12 @@ export default function LoginPage() {
 
   return (
     <div className="login-shell">
-      <section className="login-visual">
-        <div className="avatar-row">
-          <BrandLogo variant="lockup" size={140} className="login-lockup" />
-        </div>
-        <h2>See every vehicle — even before registration.</h2>
-        <p className="muted" style={{ maxWidth: 520 }}>
-          Pending KYC cars sit on the wall in amber. Live drivers pulse green. Same maple red and
-          ride-green as the passenger app.
-        </p>
-        <LiveFleetMap />
-        <div className="fleet-legend">
-          <span><span className="chip ok">Live</span> activated</span>
-          <span><span className="chip warn">Amber</span> no registration / KYC</span>
-          <span><span className="chip bad">Trip</span> in progress</span>
-        </div>
-      </section>
       <section className="login-card">
         <form onSubmit={onSubmit}>
-          <BrandLogo size={48} />
-          <h1>Sign in to Ops</h1>
+          <BrandLogo variant="lockup" size={60} />
+          <h1>Sign in</h1>
           <p className="muted" style={{ marginBottom: 18 }}>
-            Admin, finance, KYC, drivers, and support — passenger brand, ops depth.
+            CAN-RIDE admin portal. For staff only.
           </p>
           {err && <p className="err">{err}</p>}
           <label className="muted" htmlFor="email">Email</label>
@@ -83,9 +66,6 @@ export default function LoginPage() {
           <button className="cta" disabled={busy}>
             {busy ? 'Signing in…' : 'Continue'}
           </button>
-          <p className="muted" style={{ fontSize: 12, marginTop: 14 }}>
-            Encrypted session · permission-scoped roles · impersonation audit
-          </p>
         </form>
       </section>
     </div>
