@@ -60,6 +60,11 @@ function build(
       update: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn().mockResolvedValue({
+        email: 'dee@example.com',
+        phoneE164: '+16045550199',
+        driverProfile: { fullName: 'Dee', approvalStatus: 'APPROVED' },
+      }),
     },
     driverProfile: { update: jest.fn() },
     userSession: { updateMany: jest.fn() },
@@ -73,13 +78,17 @@ function build(
   const notifications: any = {
     sendToUser: jest.fn().mockResolvedValue({}),
     textSuspension: jest.fn().mockResolvedValue(undefined),
+    textReactivation: jest.fn().mockResolvedValue(undefined),
+  };
+  const emails: any = {
+    sendAccountReactivated: jest.fn().mockResolvedValue(undefined),
   };
   const chats: any = { reply: jest.fn().mockResolvedValue({ alert: 'sent' }) };
   const service = new CaseActionsService(
     prisma,
     discipline,
     notifications,
-    {} as any,
+    emails,
     chats,
   );
   const act = (
@@ -87,7 +96,7 @@ function build(
     type: CaseActionType,
     days?: number,
   ) => service.act(actor, 'case-abc123', { type, reason: 'Rude', days });
-  return { prisma, discipline, notifications, chats, service, act };
+  return { prisma, discipline, notifications, emails, chats, service, act };
 }
 
 describe('CaseActionsService', () => {
@@ -149,7 +158,11 @@ describe('CaseActionsService', () => {
     await closed.act(boss, 'REINSTATEMENT');
     expect(closed.prisma.user.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { isSuspended: false, suspendedUntil: null },
+        data: {
+          isSuspended: false,
+          suspendedUntil: null,
+          suspensionNote: null,
+        },
       }),
     );
   });
@@ -161,7 +174,7 @@ describe('CaseActionsService', () => {
   });
 
   it('ends a suspension on time and records it on the case', async () => {
-    const { service, prisma } = build();
+    const { service, prisma, notifications, emails } = build();
     prisma.user.findMany.mockResolvedValue([{ id: 'du' }]);
     await service.liftEndedSuspensions();
     expect(prisma.caseEvent.create).toHaveBeenCalledWith({
@@ -170,5 +183,17 @@ describe('CaseActionsService', () => {
         kind: 'SUSPENSION_ENDED',
       }),
     });
+    const opts = { isDriver: true, needsReview: false };
+    expect(notifications.textReactivation).toHaveBeenCalledWith(
+      'du',
+      '+16045550199',
+      opts,
+    );
+    expect(emails.sendAccountReactivated).toHaveBeenCalledWith(
+      'du',
+      'Dee',
+      'dee@example.com',
+      opts,
+    );
   });
 });

@@ -977,6 +977,7 @@ export function KycReviewWorkspace({ driverId }: { driverId: string }) {
       {dialog?.kind === 'unsuspend' && (
         <ReasonConfirmDialog
           title="Unsuspend driver?"
+          hint="The driver is told by notification, SMS and email, without the reason. They go back to KYC review and need approval before driving."
           confirmLabel="Unsuspend"
           busy={busy}
           onClose={() => setDialog(null)}

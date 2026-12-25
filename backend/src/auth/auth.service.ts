@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { Inject, Optional } from '@nestjs/common';
 import { EmailEventsService } from '../email/email-events.service';
+import { suspendedMessage } from './suspension-message';
 import { ConfigService } from '@nestjs/config';
 import { DriverApprovalStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -301,7 +302,7 @@ export class AuthService {
 
     if (user) {
       if (user.isSuspended || user.archivedAt) {
-        throw new ForbiddenException('Account suspended');
+        throw new ForbiddenException(suspendedMessage(user));
       }
       this.assertMobileAppRole(user.role, dto.role);
     }
@@ -447,7 +448,7 @@ export class AuthService {
     }
 
     if (user.isSuspended || user.archivedAt) {
-      throw new ForbiddenException('Account suspended');
+      throw new ForbiddenException(suspendedMessage(user));
     }
 
     this.assertEmailNotRegisteredForOtherApp(user, dto.role);
@@ -1181,7 +1182,7 @@ export class AuthService {
     }
 
     if (user.isSuspended || user.archivedAt) {
-      throw new ForbiddenException('Account suspended');
+      throw new ForbiddenException(suspendedMessage(user));
     }
 
     const sessionRole = role ?? user.role;

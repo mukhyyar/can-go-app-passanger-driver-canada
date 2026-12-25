@@ -23,7 +23,7 @@ describe('suspension SMS', () => {
     await service.textSuspension('u1', '+16045550199', 'Fraud:\n fake card');
     expect(sendSms).toHaveBeenCalledWith(
       '+16045550199',
-      'CAN-RIDE: Your account is suspended. Reason: Fraud: fake card\nQuestions? support@can-rides.ca',
+      'CAN-RIDE: Your account is suspended. Reason: Fraud: fake card\nTo resolve this, email support@can-rides.ca with your explanation.',
     );
     const { data } = create.mock.calls[0][0];
     expect(data).toMatchObject({ channel: 'sms', status: 'sent' });

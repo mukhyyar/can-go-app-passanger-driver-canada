@@ -195,6 +195,8 @@ model User {
   isSuspended          Boolean               @default(false)
   /// Set for a temporary suspension; it is lifted automatically then.
   suspendedUntil       DateTime?
+  /// Reason the person sees at sign-in. Empty when staff chose not to tell them.
+  suspensionNote       String?
   /// Pays with Stripe test keys. Set only when the account is created.
   isTestAccount        Boolean               @default(false)
   archivedAt           DateTime?

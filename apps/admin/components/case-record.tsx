@@ -73,7 +73,7 @@ const ACTIONS: Record<
   REINSTATEMENT: {
     button: 'End suspension',
     title: 'End the suspension',
-    hint: 'The driver can sign in and go online again.',
+    hint: 'The driver can sign in and go online again. They are told by notification, SMS and email.',
     reason: 'Why is the suspension ending?',
     confirm: 'End suspension',
   },

@@ -1364,7 +1364,11 @@ export class KycOpsService {
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: driver.userId },
-        data: { isSuspended: true, suspendedUntil: null },
+        data: {
+          isSuspended: true,
+          suspendedUntil: null,
+          suspensionNote: dto.reason.trim(),
+        },
       });
       return tx.driverProfile.update({
         where: { id: driverId },
@@ -1430,7 +1434,11 @@ export class KycOpsService {
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: driver.userId },
-        data: { isSuspended: false, suspendedUntil: null },
+        data: {
+          isSuspended: false,
+          suspendedUntil: null,
+          suspensionNote: null,
+        },
       });
       return tx.driverProfile.update({
         where: { id: driverId },
@@ -1454,6 +1462,35 @@ export class KycOpsService {
         note: dto.note ?? null,
       },
     );
+    if (driver.user.isSuspended) {
+      // Lifting it here always sends the driver back to KYC review.
+      const opts = { isDriver: true, needsReview: true };
+      void this.notifications
+        .sendToUser({
+          userId: driver.userId,
+          title: 'Account Reactivated',
+          body: 'Your account is no longer suspended. Our team must approve you again before you can drive.',
+          templateKey: 'driver.reinstated',
+          targetRole: 'DRIVER',
+          data: { type: 'driver.reinstated' },
+        })
+        .catch(() => undefined);
+      void this.notifications.textReactivation(
+        driver.userId,
+        driver.user.phoneE164,
+        opts,
+      );
+      if (driver.user.email) {
+        void this.emailEvents
+          ?.sendAccountReactivated(
+            driver.userId,
+            driver.fullName,
+            driver.user.email,
+            opts,
+          )
+          .catch(() => undefined);
+      }
+    }
     return this.getWorkspace(driverId);
   }
 

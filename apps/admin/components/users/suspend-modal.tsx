@@ -69,12 +69,12 @@ export function SuspendUserModal({
           onChange={(e) => setReason(e.target.value)}
         />
       </label>
-      {suspending && (
-        <label className="row muted">
-          <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
-          Tell the user by notification, SMS and email. They will see the reason you write.
-        </label>
-      )}
+      <label className="row muted">
+        <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+        {suspending
+          ? 'Tell the user by notification, SMS and email. They will see the reason you write, also when they try to sign in.'
+          : 'Tell the user by notification, SMS and email. They will not see the reason.'}
+      </label>
       <div className="row" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
         <button type="button" className="btn ghost sm" onClick={onClose} disabled={busy}>
           Cancel

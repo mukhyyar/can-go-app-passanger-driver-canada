@@ -1607,7 +1607,7 @@ export class AdminOpsService {
       where: { id: userId },
       include: {
         passengerProfile: { select: { fullName: true } },
-        driverProfile: { select: { fullName: true } },
+        driverProfile: { select: { fullName: true, approvalStatus: true } },
       },
     });
     if (!user) throw new NotFoundException('User not found');
@@ -1619,7 +1619,11 @@ export class AdminOpsService {
     }
     const updated = await this.prisma.user.update({
       where: { id: userId },
-      data: { isSuspended, suspendedUntil: null },
+      data: {
+        isSuspended,
+        suspendedUntil: null,
+        suspensionNote: isSuspended && notify ? reason : null,
+      },
     });
     if (isSuspended) {
       await this.prisma.userSession.updateMany({
@@ -1653,21 +1657,31 @@ export class AdminOpsService {
           },
         })
         .catch(() => undefined);
+      const isDriver = user.role === UserRole.DRIVER;
+      const name =
+        (isDriver ? user.driverProfile : user.passengerProfile)?.fullName ??
+        'there';
       if (isSuspended) {
         void this.notifications.textSuspension(userId, user.phoneE164, reason);
-      }
-      if (isSuspended && user.email) {
-        const isDriver = user.role === UserRole.DRIVER;
-        const profile = isDriver ? user.driverProfile : user.passengerProfile;
-        void this.emailEvents
-          ?.sendAccountSuspended(
-            userId,
-            profile?.fullName ?? 'there',
-            user.email,
-            reason,
-            isDriver,
-          )
-          .catch(() => undefined);
+        if (user.email) {
+          void this.emailEvents
+            ?.sendAccountSuspended(userId, name, user.email, reason, isDriver)
+            .catch(() => undefined);
+        }
+      } else {
+        const opts = {
+          isDriver,
+          needsReview:
+            isDriver &&
+            user.driverProfile?.approvalStatus !==
+              DriverApprovalStatus.APPROVED,
+        };
+        void this.notifications.textReactivation(userId, user.phoneE164, opts);
+        if (user.email) {
+          void this.emailEvents
+            ?.sendAccountReactivated(userId, name, user.email, opts)
+            .catch(() => undefined);
+        }
       }
     }
     return { id: updated.id, isSuspended: updated.isSuspended };

@@ -7,6 +7,7 @@ import { renderKycUnderReview } from './templates/kyc_under_review';
 import { renderKycActionRequired } from './templates/kyc_action_required';
 import { renderKycApproved } from './templates/kyc_approved';
 import { renderAccountSuspended } from './templates/account_suspended';
+import { renderAccountReactivated } from './templates/account_reactivated';
 import { renderDriverDeactivated } from './templates/driver_deactivated';
 import { renderAdminNewDriver } from './templates/admin_new_driver';
 import { renderWalletPayoutRequested } from './templates/wallet_payout_requested';
@@ -143,13 +144,33 @@ export class EmailEventsService {
     email: string,
     reason: string,
     isDriver = true,
+    until?: string,
   ) {
     const { subject, html } = renderAccountSuspended(
-      { name, reason, isDriver },
+      { name, reason, isDriver, until },
       this.assetBaseUrl,
     );
     await this.emailService.sendTemplate(
       'account_suspended',
+      email,
+      subject,
+      html,
+      { userId },
+    );
+  }
+
+  async sendAccountReactivated(
+    userId: string,
+    name: string,
+    email: string,
+    opts: { isDriver: boolean; needsReview: boolean },
+  ) {
+    const { subject, html } = renderAccountReactivated(
+      { name, ...opts },
+      this.assetBaseUrl,
+    );
+    await this.emailService.sendTemplate(
+      'account_reactivated',
       email,
       subject,
       html,

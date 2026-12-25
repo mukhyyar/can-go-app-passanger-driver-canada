@@ -14,6 +14,7 @@ import {
   SupportCaseStatus,
 } from '@prisma/client';
 import type { Permission } from '../auth/permissions';
+import { accountDay } from '../auth/suspension-message';
 import { SupportChatService } from '../chat/support-chat.service';
 import { EmailEventsService } from '../email/email-events.service';
 import { DriverCancellationService } from '../marketplace/driver-cancellation.service';
@@ -52,12 +53,6 @@ const ON_TRIP: RideStatus[] = [
 ];
 const DAY = 86_400_000;
 const LIFT_CHECK_MS = 60_000;
-
-const day = (d: Date) =>
-  d.toLocaleDateString('en-CA', {
-    dateStyle: 'long',
-    timeZone: 'America/Toronto',
-  });
 
 /** Disciplinary action on the driver of a case, and the case's full history. */
 @Injectable()
@@ -126,7 +121,7 @@ export class CaseActionsService implements OnModuleInit, OnModuleDestroy {
         );
       }
       const body = [
-        `We received a complaint about one of your rides (case ${caseRef(caseId)}). Please reply here with your explanation${until ? ` by ${day(until)}` : ''}.`,
+        `We received a complaint about one of your rides (case ${caseRef(caseId)}). Please reply here with your explanation${until ? ` by ${accountDay(until)}` : ''}.`,
         reason,
       ].join('\n\n');
       const sent = await this.chats.reply(
@@ -156,7 +151,11 @@ export class CaseActionsService implements OnModuleInit, OnModuleDestroy {
       await this.prisma.$transaction([
         this.prisma.user.update({
           where: { id: driver.userId },
-          data: { isSuspended: true, suspendedUntil: until },
+          data: {
+            isSuspended: true,
+            suspendedUntil: until,
+            suspensionNote: reason,
+          },
         }),
         this.prisma.driverProfile.update({
           where: { id: driver.id },
@@ -170,18 +169,17 @@ export class CaseActionsService implements OnModuleInit, OnModuleDestroy {
           record({ until: until?.toISOString() ?? null }),
         ),
       ]);
-      const text = until ? `${reason} (until ${day(until)})` : reason;
       await this.push(
         driver.userId,
         'Account Suspended',
-        `Your driver account is suspended${until ? ` until ${day(until)}` : ''}: ${reason}`,
+        `Your driver account is suspended${until ? ` until ${accountDay(until)}` : ''}: ${reason}`,
         'driver.suspended',
       );
       void this.notifications.textSuspension(
         driver.userId,
         driver.user.phoneE164,
         reason,
-        until ? day(until) : undefined,
+        until ? accountDay(until) : undefined,
       );
       if (driver.user.email) {
         void this.emails
@@ -189,7 +187,9 @@ export class CaseActionsService implements OnModuleInit, OnModuleDestroy {
             driver.userId,
             driver.fullName,
             driver.user.email,
-            text,
+            reason,
+            true,
+            until ? accountDay(until) : undefined,
           )
           .catch(() => undefined);
       }
@@ -205,11 +205,15 @@ export class CaseActionsService implements OnModuleInit, OnModuleDestroy {
       await this.prisma.$transaction([
         this.prisma.user.update({
           where: { id: driver.userId },
-          data: { isSuspended: false, suspendedUntil: null },
+          data: {
+            isSuspended: false,
+            suspendedUntil: null,
+            suspensionNote: null,
+          },
         }),
         this.prisma.caseEvent.create(record()),
       ]);
-      await this.pushReinstated(driver.userId);
+      await this.tellReinstated(driver.userId);
     } else {
       if (isDeactivated(driver)) {
         throw new BadRequestException('This account is already deactivated');
@@ -353,7 +357,11 @@ export class CaseActionsService implements OnModuleInit, OnModuleDestroy {
     for (const { id } of due) {
       const { count } = await this.prisma.user.updateMany({
         where: { id, isSuspended: true, suspendedUntil: { lte: now } },
-        data: { isSuspended: false, suspendedUntil: null },
+        data: {
+          isSuspended: false,
+          suspendedUntil: null,
+          suspensionNote: null,
+        },
       });
       if (!count) continue;
       const origin = await this.prisma.caseEvent.findFirst({
@@ -375,7 +383,7 @@ export class CaseActionsService implements OnModuleInit, OnModuleDestroy {
         resourceId: id,
         reason: 'Suspension period ended',
       });
-      await this.pushReinstated(id);
+      await this.tellReinstated(id);
     }
     return due.length;
   }
@@ -414,13 +422,40 @@ export class CaseActionsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private pushReinstated(userId: string) {
-    return this.push(
+  private async tellReinstated(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        email: true,
+        phoneE164: true,
+        driverProfile: { select: { fullName: true, approvalStatus: true } },
+      },
+    });
+    const driver = user?.driverProfile;
+    const opts = {
+      isDriver: Boolean(driver),
+      needsReview:
+        !!driver && driver.approvalStatus !== DriverApprovalStatus.APPROVED,
+    };
+    await this.push(
       userId,
       'Account Reinstated',
-      'Your suspension has ended. Sign in and go online to receive rides again.',
+      opts.needsReview
+        ? 'Your suspension has ended. Our team must approve you again before you can drive.'
+        : 'Your suspension has ended. Sign in and go online to receive rides again.',
       'driver.reinstated',
     );
+    void this.notifications.textReactivation(userId, user?.phoneE164, opts);
+    if (user?.email) {
+      void this.emails
+        .sendAccountReactivated(
+          userId,
+          driver?.fullName ?? 'there',
+          user.email,
+          opts,
+        )
+        .catch(() => undefined);
+    }
   }
 
   private async push(

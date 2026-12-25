@@ -832,7 +832,11 @@ export class DriverCancellationService implements OnModuleInit {
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: driver.userId },
-        data: { isSuspended: true, suspendedUntil: null },
+        data: {
+          isSuspended: true,
+          suspendedUntil: null,
+          suspensionNote: cleanReason,
+        },
       });
       await tx.userSession.updateMany({
         where: { userId: driver.userId, revokedAt: null },

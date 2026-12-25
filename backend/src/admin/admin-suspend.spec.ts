@@ -30,12 +30,18 @@ describe('suspending an account', () => {
     const push = jest.fn().mockResolvedValue({ sent: 1 });
     const text = jest.fn().mockResolvedValue(undefined);
     const mail = jest.fn().mockResolvedValue(undefined);
+    const back = jest.fn().mockResolvedValue(undefined);
+    const textBack = jest.fn().mockResolvedValue(undefined);
     const args: any[] = Array(13).fill({});
     args[0] = prisma;
-    args[2] = { sendToUser: push, textSuspension: text };
-    args[12] = { sendAccountSuspended: mail };
+    args[2] = {
+      sendToUser: push,
+      textSuspension: text,
+      textReactivation: textBack,
+    };
+    args[12] = { sendAccountSuspended: mail, sendAccountReactivated: back };
     const service: AdminOpsService = new (AdminOpsService as any)(...args);
-    return { service, push, text, mail };
+    return { service, prisma, push, text, mail, back, textBack };
   }
 
   it('tells the person by push, SMS and email', async () => {
@@ -70,6 +76,10 @@ describe('suspending an account', () => {
     );
     const again = setup({ isSuspended: true });
     await again.service.setSuspended('admin', 'u1', true, 'Duplicate');
+    // The reason stays hidden at sign-in too.
+    expect(
+      quiet.prisma.user.update.mock.calls[0][0].data.suspensionNote,
+    ).toBeNull();
     for (const { push, text, mail } of [quiet, again]) {
       expect(text).not.toHaveBeenCalled();
       expect(push).not.toHaveBeenCalled();
@@ -86,11 +96,31 @@ describe('suspending an account', () => {
   });
 
   it('tells them when the account is active again', async () => {
-    const { service, push, text, mail } = setup({ isSuspended: true });
+    const { service, push, text, mail, back, textBack } = setup({
+      isSuspended: true,
+    });
     await service.setSuspended('admin', 'u1', false, 'Cleared');
     expect(push.mock.calls[0][0].title).toBe('Account Reactivated');
     expect(text).not.toHaveBeenCalled();
     expect(mail).not.toHaveBeenCalled();
+    const opts = { isDriver: false, needsReview: false };
+    expect(textBack).toHaveBeenCalledWith('u1', '+16045550199', opts);
+    expect(back).toHaveBeenCalledWith('u1', 'Pat', 'pat@example.com', opts);
+  });
+
+  it('warns a driver who still needs approval', async () => {
+    for (const [approvalStatus, needsReview] of [
+      ['SUSPENDED', true],
+      ['APPROVED', false],
+    ]) {
+      const { service, back } = setup({
+        isSuspended: true,
+        role: UserRole.DRIVER,
+        driverProfile: { fullName: 'Dee', approvalStatus },
+      });
+      await service.setSuspended('admin', 'u1', false, 'Cleared');
+      expect(back.mock.calls[0][3]).toEqual({ isDriver: true, needsReview });
+    }
   });
 
   it('words the email for a passenger or a driver', () => {
@@ -99,5 +129,6 @@ describe('suspending an account', () => {
     expect(html(false)).not.toContain('driver account');
     expect(html(false)).toContain('book rides');
     expect(html(true)).toContain('driver account');
+    expect(html(true)).toContain('How to resolve this');
   });
 });
