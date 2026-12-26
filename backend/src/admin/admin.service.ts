@@ -3769,27 +3769,13 @@ export class AdminOpsService {
       cur.n += 1;
       byDriver.set(r.assignedDriverId, cur);
     }
-    if (range === 'all') {
-      for (const wd of walletDrivers) {
-        if (!byDriver.has(wd.driverId)) {
-          byDriver.set(wd.driverId, {
-            grossFare: 0,
-            commission: 0,
-            tips: 0,
-            netEarning: 0,
-            n: 0,
-          });
-        }
-      }
-    }
-
-    const ids = [...byDriver.keys()];
-    const drivers = ids.length
-      ? await this.reporting.driverProfile.findMany({
-          where: { id: { in: ids } },
-          select: { id: true, fullName: true, userId: true },
-        })
-      : [];
+    const ids = [...byDriver.keys(), ...walletDrivers.map((w) => w.driverId)];
+    // Every driver, plus deleted ones that still have trips or a balance.
+    const drivers = await this.reporting.driverProfile.findMany({
+      where: { OR: [{ user: { archivedAt: null } }, { id: { in: ids } }] },
+      select: { id: true, fullName: true, userId: true },
+    });
+    const hasMoney = new Set(ids);
 
     const items = await Promise.all(
       drivers.map(async (d) => {
@@ -3800,7 +3786,8 @@ export class AdminOpsService {
           netEarning: 0,
           n: 0,
         };
-        if (this.wallet) {
+        // Drivers without trips or wallet entries have nothing to look up.
+        if (this.wallet && hasMoney.has(d.id)) {
           await this.wallet.reconcileDriverCompletedRides(d.id);
           const balances = await this.wallet.computeBalances(
             d.id,
@@ -3849,7 +3836,13 @@ export class AdminOpsService {
       }),
     );
 
-    items.sort((a, b) => b.netEarning - a.netEarning || b.n - a.n);
+    items.sort(
+      (a, b) =>
+        b.netEarning - a.netEarning ||
+        b.n - a.n ||
+        Number(b.walletBalance) - Number(a.walletBalance) ||
+        a.fullName.localeCompare(b.fullName),
+    );
 
     const summary = items.reduce(
       (acc, r) => ({

@@ -143,8 +143,8 @@ export default function DriverEarningsPage() {
         <div>
           <h1 className="page-title">Driver earnings</h1>
           <p className="page-sub" style={{ marginBottom: 0 }}>
-            Gross trip fares, driver commission deducted, pure net driver profit, and live wallet
-            sync.
+            Every driver, including those without trips. Trips and fares follow the chosen period;
+            wallet amounts are always current.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

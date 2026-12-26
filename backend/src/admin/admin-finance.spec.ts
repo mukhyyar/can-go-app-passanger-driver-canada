@@ -10,6 +10,7 @@ jest.mock('@nestjs/jwt', () => ({
   })),
 }));
 
+import { Prisma } from '@prisma/client';
 import type { ConfigService } from '@nestjs/config';
 import { WalletDirection, WalletEntryStatus, WalletEntryType } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -250,6 +251,44 @@ describe('AdminOpsService Finance Suite', () => {
     expect(res.items[0].netEarning).toBe(1000);
     expect(res.items[0].earning).toBe(1000);
     expect(res.summary.netEarning).toBe(1000);
+  });
+
+  it('earnings lists drivers without trips, and looks up wallets only where there is money', async () => {
+    const prisma: any = {
+      ride: { findMany: jest.fn().mockResolvedValue([]) },
+      driverWalletEntry: {
+        findMany: jest.fn().mockResolvedValue([{ driverId: 'paid' }]),
+      },
+      driverProfile: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'new', fullName: 'Ann New', userId: 'u-1' },
+          { id: 'paid', fullName: 'Zed Paid', userId: 'u-2' },
+        ]),
+      },
+    };
+    const amount = (n: number) => new Prisma.Decimal(n);
+    const wallet = {
+      reconcileDriverCompletedRides: jest.fn(),
+      computeBalances: jest.fn().mockResolvedValue({
+        available: amount(50),
+        pending: amount(0),
+        lifetimeEarned: amount(50),
+        lifetimePaidOut: amount(0),
+      }),
+    };
+    const svc = makeService(prisma);
+    (svc as any).wallet = wallet;
+    const res = await svc.earnings('7d');
+
+    expect(res.items.map((i) => [i.id, i.n, i.walletBalance])).toEqual([
+      ['paid', 0, '50.00'],
+      ['new', 0, '0.00'],
+    ]);
+    expect(wallet.computeBalances).toHaveBeenCalledTimes(1);
+    expect(prisma.driverProfile.findMany.mock.calls[0][0].where.OR).toEqual([
+      { user: { archivedAt: null } },
+      { id: { in: ['paid'] } },
+    ]);
   });
 
   it('getPayment synthesizes resolvedFinancial from priceSnapshot when RideFinancial is absent', async () => {
