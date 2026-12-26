@@ -78,5 +78,8 @@ describe('listCampaigns', () => {
     const [a, b] = await make(db).listCampaigns();
     expect(a).toMatchObject({ sent: 3, failed: 1, sentBy: 'ops@example.com' });
     expect(b.sent).toBeUndefined();
+    expect(db.notificationCampaign.findMany.mock.calls[0][0].where).toEqual({
+      segment: { not: 'SINGLE' },
+    });
   });
 });

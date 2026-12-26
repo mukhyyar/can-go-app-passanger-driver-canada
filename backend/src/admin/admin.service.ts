@@ -5391,9 +5391,13 @@ export class AdminOpsService {
     });
   }
 
-  /** Past broadcasts, with the result that was recorded when each was sent. */
+  /**
+   * Past messages to a group, with the result recorded when each was sent.
+   * Messages to one person are not campaigns; they are in the delivery logs.
+   */
   async listCampaigns() {
     const rows = await this.prisma.notificationCampaign.findMany({
+      where: { segment: { not: 'SINGLE' } },
       orderBy: { createdAt: 'desc' },
       take: 50,
     });

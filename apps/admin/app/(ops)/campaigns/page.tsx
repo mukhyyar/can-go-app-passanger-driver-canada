@@ -29,7 +29,6 @@ const AUDIENCES: Record<string, string> = {
   DRIVERS: 'All drivers',
   VIP: 'VIP passengers',
   GUESTS: 'Guests (in-app banner)',
-  SINGLE: 'One person',
 };
 
 const channel = (c: Campaign) => CHANNELS[c.channel] ?? c.channel;
@@ -92,10 +91,10 @@ export default function Page() {
         <div>
           <h1 className="page-title">Campaigns</h1>
           <p className="page-sub" style={{ marginBottom: 0 }}>
-            History of the last 50 messages sent from the Send tab. Click one to read it.
+            Messages sent to a group, such as all drivers. The last 50 are shown; click one to read it. Messages to one person are in Delivery Logs on the Send tab.
           </p>
         </div>
-        <Link className="btn" href="/notifications">New message</Link>
+        <Link className="btn" href="/notifications">New campaign</Link>
       </div>
       <DataGrid
         rows={rows}
