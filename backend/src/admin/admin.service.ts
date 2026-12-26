@@ -2298,9 +2298,6 @@ export class AdminOpsService {
       where: { userId, tagId },
     });
     await this.audit(adminId, 'USER_TAG_REMOVED', 'User', userId, {
-            isTestAccount: true,
-            archivedAt: true,
-            passengerProfile: { select: { fullName: true } },
       ip,
       meta: { tagId },
     });
@@ -2318,6 +2315,9 @@ export class AdminOpsService {
             phoneE164: true,
             isSuspended: true,
             createdAt: true,
+            isTestAccount: true,
+            archivedAt: true,
+            passengerProfile: { select: { fullName: true } },
           },
         },
         vehicles: true,
@@ -2352,8 +2352,6 @@ export class AdminOpsService {
     return drivers.map((d) => {
       const loc = d.locationCurrent;
       const online = !!loc && loc.recordedAt >= onlineSince;
-        fullName: driverName(d),
-        account: driverAccount(d),
       const stats = counts.get(d.id) ?? {
         completed: 0,
         cancelled: 0,
@@ -2371,6 +2369,8 @@ export class AdminOpsService {
               : 'OFFLINE';
       return {
         ...d,
+        fullName: driverName(d),
+        account: driverAccount(d),
         presence,
         stats,
       };
@@ -3732,24 +3732,24 @@ export class AdminOpsService {
     const { start, end } = rangeStart(range);
     const createdFilter =
       range === 'all' ? undefined : { gte: start, lte: end };
-    const [rides, walletDrivers] = await Promise.all([
-      this.prisma.ride.findMany({
-        where: {
-          status: RideStatus.COMPLETED,
-          assignedDriverId: { not: null },
     const drivers = await this.prisma.driverProfile.findMany({
       select: DRIVER_IDENTITY,
     });
     const testIds = drivers
       .filter((d) => d.user?.isTestAccount)
       .map((d) => d.id);
+    const [rides, walletDrivers] = await Promise.all([
+      this.prisma.ride.findMany({
+        where: {
+          status: RideStatus.COMPLETED,
+          assignedDriverId: { not: null },
+          // Test drivers show their own trips; they are kept out of the totals.
+          OR: [{ isTest: false }, { assignedDriverId: { in: testIds } }],
           ...(createdFilter ? { createdAt: createdFilter } : {}),
         },
         select: {
           assignedDriverId: true,
           priceSnapshot: true,
-          // Test drivers show their own trips; they are kept out of the totals.
-          OR: [{ isTest: false }, { assignedDriverId: { in: testIds } }],
           currency: true,
           financial: true,
         },
@@ -4615,9 +4615,19 @@ export class AdminOpsService {
 
   async listChatThreads(opts?: { flaggedOnly?: boolean; take?: number }) {
     const take = Math.min(opts?.take ?? 100, 200);
-    const threads = await this.prisma.chatThread.findMany({
-      orderBy: { createdAt: 'desc' },
+    // Newest message first, so the chat people are writing in now is on top.
+    const latest = await this.prisma.chatMessage.groupBy({
+      by: ['threadId'],
+      where: opts?.flaggedOnly
+        ? { thread: { messages: { some: { flagged: true } } } }
+        : undefined,
+      _max: { createdAt: true },
+      orderBy: { _max: { createdAt: 'desc' } },
       take,
+    });
+    const order = new Map(latest.map((l, i) => [l.threadId, i]));
+    const threads = await this.prisma.chatThread.findMany({
+      where: { id: { in: [...order.keys()] } },
       include: {
         ride: {
           select: {
@@ -4642,7 +4652,8 @@ export class AdminOpsService {
       },
     });
 
-    const mapped = threads.map((t) => {
+    threads.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+    return threads.map((t) => {
       const last = t.messages[0];
       const flaggedInLast = last?.flagged === true;
       return {
@@ -4661,17 +4672,6 @@ export class AdminOpsService {
         createdAt: t.createdAt,
       };
     });
-
-    if (opts?.flaggedOnly) {
-      const flaggedThreadIds = await this.prisma.chatMessage.findMany({
-        where: { flagged: true },
-        select: { threadId: true },
-        distinct: ['threadId'],
-      });
-      const set = new Set(flaggedThreadIds.map((f) => f.threadId));
-      return mapped.filter((m) => set.has(m.id));
-    }
-    return mapped;
   }
 
   async getChatThreadByRide(rideId: string, adminId?: string) {
@@ -4713,6 +4713,19 @@ export class AdminOpsService {
             select: { fullName: true, userId: true },
           })
         : null);
+
+    // Once a ride is over nobody can answer in its chat; point to the live one.
+    const ended = !ACTIVE_TRIP.includes(ride.status);
+    const current = ended
+      ? await this.prisma.ride.findFirst({
+          where: {
+            passenger: { userId: ride.passenger.userId },
+            status: { in: ACTIVE_TRIP },
+          },
+          orderBy: { updatedAt: 'desc' },
+          select: { id: true },
+        })
+      : null;
 
     const thread = await this.prisma.chatThread.findUnique({
       where: { rideId },
@@ -4765,6 +4778,10 @@ export class AdminOpsService {
         userId: ride.passenger.userId,
       },
       driver: driver ? { name: driver.fullName, userId: driver.userId } : null,
+      ended,
+      currentRide: current
+        ? { id: current.id, publicCode: ridePublicCode(current.id) }
+        : null,
       threadId: thread?.id ?? null,
       messages: (thread?.messages ?? []).map((m) => {
         const s = senderMap.get(m.senderId);
@@ -4809,7 +4826,12 @@ export class AdminOpsService {
     });
 
     const msg = await this.prisma.chatMessage.create({
-      data: { threadId: thread.id, senderId: adminId, body },
+      data: {
+        threadId: thread.id,
+        senderId: adminId,
+        // Marked, so it is never shown as written by the passenger or driver.
+        body: `<!--role:SUPPORT-->${body}`,
+      },
     });
 
     await this.prisma.auditLog.create({
@@ -4855,7 +4877,7 @@ export class AdminOpsService {
         .catch(() => undefined);
     }
 
-    return msg;
+    return { ...msg, body };
   }
 
   async riskAccounts() {

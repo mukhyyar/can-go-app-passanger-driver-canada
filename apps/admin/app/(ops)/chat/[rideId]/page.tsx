@@ -29,6 +29,8 @@ type ThreadPayload = {
   toLabel?: string;
   passenger?: { name?: string; userId?: string };
   driver?: { name?: string; userId?: string } | null;
+  ended?: boolean;
+  currentRide?: { id: string; publicCode: string } | null;
   messages: ChatMsg[];
 };
 
@@ -145,6 +147,19 @@ export default function ChatThreadPage() {
           );
         })}
       </div>
+      {data.ended && (
+        <div className="panel" role="status" style={{ maxWidth: 720, padding: 12, marginTop: 12 }}>
+          <strong>This ride is not active, so nobody can reply in this chat.</strong>{' '}
+          {data.currentRide ? (
+            <>
+              {passengerName} is on another ride now:{' '}
+              <Link href={`/chat/${data.currentRide.id}`}>open the chat for {data.currentRide.publicCode}</Link>.
+            </>
+          ) : (
+            'They can still read what you send. To get a reply, message them privately below.'
+          )}
+        </div>
+      )}
       {canReply && (
         <div style={{ maxWidth: 720 }}>
           <ReplyBox
