@@ -1787,13 +1787,11 @@ export class DriverWalletService {
       };
       where.availableAt = { gt: now };
     }
-    if (query.cursor) {
-      where.id = { lt: query.cursor };
-    }
-
     const rows = await this.prisma.driverWalletEntry.findMany({
       where,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      // Continues after the cursor in this order; ids do not follow the date.
+      ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
       take: limit + 1,
       include: {
         driver: {

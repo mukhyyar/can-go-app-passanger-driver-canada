@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { api, hasPermission } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
 import { useToast } from '../../../../components/toast';
-import { Chip, statusTone, when } from '../../../../components/ui';
-import { humanize } from '../../../../lib/format';
+import { DataGrid } from '../../../../components/data-grid';
+import { Chip, money, statusTone, when } from '../../../../components/ui';
+import type { GridColumn } from '../../../../lib/grid';
 
 type WalletDetail = {
   driver: {
@@ -27,25 +28,43 @@ type WalletDetail = {
   lifetimeEarned: string;
   lifetimePaidOut: string;
   nextAvailableAt: string | null;
-  entries: Array<{
-    id: string;
-    type: string;
-    direction: string;
-    amount: string;
-    currency: string;
-    status: string;
-    description: string;
-    availableAt: string | null;
-    createdAt: string;
-    onHold?: boolean;
-    rideId?: string | null;
-  }>;
+  entries: Entry[];
+  nextCursor: string | null;
 };
+
+type Entry = {
+  id: string;
+  type: string;
+  direction: string;
+  amount: string;
+  currency: string;
+  status: string;
+  description: string;
+  availableAt: string | null;
+  createdAt: string;
+  onHold?: boolean;
+  rideId?: string | null;
+};
+
+const TYPES: Record<string, string> = {
+  EARNING: 'Trip earning',
+  PAYOUT: 'Withdrawal',
+  ADJUSTMENT: 'Adjustment',
+  REVERSAL: 'Reversal',
+};
+
+/** POSTED -> "Posted", PENDING_KYC -> "Pending kyc" */
+const words = (v: string) => v.charAt(0) + v.slice(1).toLowerCase().replace(/_/g, ' ');
+const as = (r: Record<string, unknown>) => r as unknown as Entry;
+const signed = (e: Entry) => (e.direction === 'DEBIT' ? -1 : 1) * Number(e.amount);
+/** Failed and reversed entries never changed the balance. */
+const counted = (e: Entry) => e.status !== 'FAILED' && e.status !== 'REVERSED';
 
 export default function DriverWalletDetailPage() {
   const { driverId } = useParams<{ driverId: string }>();
   const { me } = useAuth();
   const toast = useToast();
+  const router = useRouter();
   const canView = hasPermission(me?.permissions, 'finance.view');
   const canManage = hasPermission(me?.permissions, 'finance.wallet_manage');
   const [data, setData] = useState<WalletDetail | null>(null);
@@ -60,6 +79,7 @@ export default function DriverWalletDetailPage() {
   const load = useCallback(() => {
     if (!canView || !driverId) return;
     setLoading(true);
+    setErr(null);
     api<WalletDetail>(`/admin/wallet/drivers/${driverId}`)
       .then(setData)
       .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
@@ -69,6 +89,21 @@ export default function DriverWalletDetailPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  async function loadOlder() {
+    if (!data?.nextCursor) return;
+    setBusy(true);
+    try {
+      const page = await api<{ items: Entry[]; nextCursor: string | null }>(
+        `/admin/wallet/entries?driverId=${driverId}&cursor=${data.nextCursor}`,
+      );
+      setData({ ...data, entries: [...data.entries, ...page.items], nextCursor: page.nextCursor });
+    } catch (e) {
+      toast.push(e instanceof Error ? e.message : String(e), 'bad');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function releaseOne(entryId: string) {
     const r = reason.trim();
@@ -122,8 +157,19 @@ export default function DriverWalletDetailPage() {
       toast.push('Adjustment reason required', 'bad');
       return;
     }
-    if (!adjAmount.trim()) {
-      toast.push('Amount required', 'bad');
+    const amount = Number(adjAmount);
+    if (!(amount > 0)) {
+      toast.push('Enter an amount above 0', 'bad');
+      return;
+    }
+    const name = data?.driver.fullName || 'this driver';
+    if (
+      !window.confirm(
+        adjDir === 'CREDIT'
+          ? `Add ${money(amount, data?.currency)} to the wallet of ${name}?`
+          : `Take ${money(amount, data?.currency)} from the wallet of ${name}?`,
+      )
+    ) {
       return;
     }
     setBusy(true);
@@ -157,179 +203,219 @@ export default function DriverWalletDetailPage() {
   }
 
   if (loading && !data) return <p className="muted">Loading…</p>;
-  if (err) return <p style={{ color: 'crimson' }}>{err}</p>;
+  if (err && !data) return <p className="err">{err}</p>;
   if (!data) return null;
 
   const { driver, currency } = data;
-  const held = data.entries.filter((e) => e.onHold);
+  const amount = (v: string) => money(Number(v), currency);
+  const hasHold = Number(data.pending) > 0;
+
+  const columns: GridColumn[] = [
+    { key: 'createdAt', label: 'Date', type: 'date', filterable: false, render: (r) => when(as(r).createdAt) },
+    { key: 'type', label: 'Type', type: 'enum', getValue: (r) => TYPES[as(r).type] ?? as(r).type },
+    {
+      key: 'description',
+      label: 'Details',
+      type: 'text',
+      width: 320,
+      render: (r) => (
+        <span style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{as(r).description}</span>
+      ),
+    },
+    {
+      key: 'amount',
+      label: 'Amount',
+      type: 'number',
+      align: 'right',
+      getValue: (r) => signed(as(r)),
+      render: (r) => {
+        const e = as(r);
+        const n = signed(e);
+        return (
+          <strong
+            style={{
+              color: !counted(e) ? 'var(--muted)' : n < 0 ? 'var(--brand)' : 'var(--green-dark)',
+              textDecoration: counted(e) ? undefined : 'line-through',
+            }}
+          >
+            {n < 0 ? '−' : '+'}
+            {money(Math.abs(n), e.currency)}
+          </strong>
+        );
+      },
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      type: 'enum',
+      getValue: (r) => (as(r).onHold ? 'On hold' : words(as(r).status)),
+      render: (r) => {
+        const e = as(r);
+        return (
+          <>
+            <Chip tone={e.onHold ? 'warn' : e.status === 'POSTED' ? 'ok' : statusTone(e.status)}>
+              {e.onHold ? 'On hold' : words(e.status)}
+            </Chip>
+            {e.onHold && e.availableAt && (
+              <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>until {when(e.availableAt)}</div>
+            )}
+          </>
+        );
+      },
+    },
+    ...(canManage && hasHold
+      ? [
+          {
+            key: 'act',
+            label: 'Actions',
+            filterable: false,
+            sortable: false,
+            render: (r: Record<string, unknown>) =>
+              as(r).onHold ? (
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  disabled={busy}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    void releaseOne(as(r).id);
+                  }}
+                >
+                  Release
+                </button>
+              ) : null,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div>
-      <div className="table-toolbar">
+      <p style={{ margin: '0 0 8px', fontSize: 13 }}>
+        <Link href="/wallet" className="muted">← All driver wallets</Link>
+      </p>
+      <div className="table-toolbar" style={{ flexWrap: 'wrap' }}>
         <div>
-          <p className="muted" style={{ margin: 0 }}>
-            <Link href="/wallet">← Driver Wallet</Link>
-          </p>
-          <h1 className="page-title" style={{ marginTop: 4 }}>
-            {driver.fullName || driver.email || driver.id}
-          </h1>
-          <p className="page-sub" style={{ marginBottom: 0 }}>
-            <Link href={`/users/${driver.userId}?tab=wallet`}>User 360</Link>
-            {' · '}
-            {driver.approvalStatus}
-            {driver.isActivated ? ' · Activated' : ''}
-          </p>
+          <h1 className="page-title">{driver.fullName || driver.email || driver.id}</h1>
+          <div className="row">
+            <Chip tone={statusTone(driver.approvalStatus)}>{words(driver.approvalStatus)}</Chip>
+            {driver.isActivated && <Chip tone="ok">Activated</Chip>}
+            <span className="muted" style={{ fontSize: 13 }}>
+              {[driver.phoneE164, driver.email].filter(Boolean).join(' · ')}
+            </span>
+          </div>
         </div>
+        <Link className="btn ghost sm" href={`/users/${driver.userId}?tab=wallet`}>Open profile</Link>
       </div>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-          gap: 12,
-          marginBottom: 16,
-        }}
-      >
-        {[
-          ['Balance', data.balance],
-          ['Available', data.available],
-          ['On hold', data.pending],
-          ['Lifetime earned', data.lifetimeEarned],
-          ['Paid out', data.lifetimePaidOut],
-          ['Processing', data.processingPayouts],
-        ].map(([label, value]) => (
-          <div key={label} className="card" style={{ padding: 12 }}>
-            <div className="muted" style={{ fontSize: 12 }}>
-              {label}
-            </div>
-            <div style={{ fontWeight: 700, fontSize: 18 }}>
-              {currency} {value}
-            </div>
+      {err && <p className="err">{err}</p>}
+
+      <div className="kpis" style={{ marginTop: 14, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+        {(
+          [
+            ['Balance', data.balance, 'Available + on hold'],
+            ['Available', data.available, 'Can be withdrawn now'],
+            ['On hold', data.pending, data.nextAvailableAt ? `Next release ${when(data.nextAvailableAt)}` : 'Nothing waiting'],
+            ['Being paid out', data.processingPayouts, 'Withdrawals in progress'],
+            ['Paid out', data.lifetimePaidOut, 'All time'],
+            ['Earned', data.lifetimeEarned, 'All time'],
+          ] as const
+        ).map(([label, value, note]) => (
+          <div className="kpi" key={label}>
+            <div className="label">{label}</div>
+            <div className="value">{amount(value)}</div>
+            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{note}</div>
           </div>
         ))}
       </div>
 
-      {data.nextAvailableAt && (
-        <p className="muted">Next auto-release: {when(data.nextAvailableAt)}</p>
-      )}
-
-      {canManage && (
-        <div className="card" style={{ padding: 16, marginBottom: 16 }}>
-          <h3 style={{ marginTop: 0 }}>Release hold</h3>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      {canManage && hasHold && (
+        <div className="panel" style={{ marginBottom: 14 }}>
+          <h2 style={{ fontSize: 16, margin: '0 0 4px' }}>Release money on hold</h2>
+          <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
+            Write a reason, then release everything here or one entry in the list below.
+          </p>
+          <div className="row">
             <input
               className="field"
-              style={{ flex: 1, minWidth: 220, margin: 0 }}
+              style={{ flex: 1, minWidth: 200, margin: 0 }}
               placeholder="Reason (required)"
+              aria-label="Reason for release"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
             />
-            <button
-              type="button"
-              className="btn"
-              disabled={busy || held.length === 0}
-              onClick={() => void releaseAllPending()}
-            >
-              Release all pending ({held.length})
+            <button type="button" className="btn" disabled={busy} onClick={() => void releaseAllPending()}>
+              Release all ({amount(data.pending)})
             </button>
           </div>
         </div>
       )}
 
       {canManage && (
-        <div className="card" style={{ padding: 16, marginBottom: 16 }}>
-          <h3 style={{ marginTop: 0 }}>Manual adjustment</h3>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div className="panel" style={{ marginBottom: 20 }}>
+          <h2 style={{ fontSize: 16, margin: '0 0 4px' }}>Correct the balance</h2>
+          <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
+            Adds or takes money by hand. It appears in the history below.
+          </p>
+          <div className="row">
             <select
               className="field"
-              style={{ width: 120, margin: 0 }}
+              style={{ width: 150, margin: 0 }}
+              aria-label="Add or take money"
               value={adjDir}
               onChange={(e) => setAdjDir(e.target.value as 'CREDIT' | 'DEBIT')}
             >
-              <option value="CREDIT">Credit</option>
-              <option value="DEBIT">Debit</option>
+              <option value="CREDIT">Add money</option>
+              <option value="DEBIT">Take money</option>
             </select>
             <input
               className="field"
-              style={{ width: 120, margin: 0 }}
-              placeholder="Amount"
+              style={{ width: 140, margin: 0 }}
+              inputMode="decimal"
+              placeholder={`Amount (${currency})`}
+              aria-label="Amount"
               value={adjAmount}
               onChange={(e) => setAdjAmount(e.target.value)}
             />
             <input
               className="field"
-              style={{ flex: 1, minWidth: 180, margin: 0 }}
+              style={{ flex: 1, minWidth: 200, margin: 0 }}
               placeholder="Reason (required)"
+              aria-label="Reason for the correction"
               value={adjReason}
               onChange={(e) => setAdjReason(e.target.value)}
             />
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() => void adjust()}
-            >
+            <button type="button" className="btn" disabled={busy} onClick={() => void adjust()}>
               Apply
             </button>
           </div>
         </div>
       )}
 
-      <h3>Ledger</h3>
-      <div className="card" style={{ padding: 0, overflow: 'auto' }}>
-        <table className="table" style={{ width: '100%' }}>
-          <thead>
-            <tr>
-              <th>When</th>
-              <th>Type</th>
-              <th>Amount</th>
-              <th>Status</th>
-              <th>Available</th>
-              <th>Description</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {data.entries.map((e) => (
-              <tr key={e.id}>
-                <td>{when(e.createdAt)}</td>
-                <td>
-                  {humanize(e.type)} / {humanize(e.direction)}
-                </td>
-                <td>
-                  {e.currency} {e.amount}
-                </td>
-                <td>
-                  <Chip tone={e.onHold ? 'warn' : statusTone(e.status)}>
-                    {e.onHold ? 'ON HOLD' : e.status}
-                  </Chip>
-                </td>
-                <td>{e.availableAt ? when(e.availableAt) : '—'}</td>
-                <td>{e.description}</td>
-                <td>
-                  {canManage && e.onHold && (
-                    <button
-                      type="button"
-                      className="btn ghost sm"
-                      disabled={busy}
-                      onClick={() => void releaseOne(e.id)}
-                    >
-                      Release now
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-            {data.entries.length === 0 && (
-              <tr>
-                <td colSpan={7} className="muted">
-                  No wallet activity yet
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      <h2 style={{ fontSize: 16, margin: '0 0 8px' }}>Wallet history</h2>
+      <DataGrid
+        rows={data.entries as unknown as Record<string, unknown>[]}
+        columns={columns}
+        loading={loading}
+        persistKey="wallet-driver"
+        selectable={false}
+        onRefresh={load}
+        getRowId={(r) => as(r).id}
+        onRowClick={(r) => {
+          if (as(r).rideId) router.push(`/rides/${as(r).rideId}`);
+        }}
+      />
+      {data.nextCursor && (
+        <button
+          type="button"
+          className="btn ghost sm"
+          style={{ marginTop: 12 }}
+          disabled={busy}
+          onClick={() => void loadOlder()}
+        >
+          Load older entries
+        </button>
+      )}
     </div>
   );
 }

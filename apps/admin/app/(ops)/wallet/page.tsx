@@ -365,7 +365,7 @@ export default function DriverWalletPage() {
       {tab === 'WALLETS' ? (
         <>
           <div
-            className="card"
+            className="panel"
             style={{
               marginBottom: 12,
               padding: 12,
@@ -429,7 +429,7 @@ export default function DriverWalletPage() {
 
           {canManage && (
             <div
-              className="card"
+              className="panel"
               style={{
                 marginBottom: 12,
                 padding: 12,

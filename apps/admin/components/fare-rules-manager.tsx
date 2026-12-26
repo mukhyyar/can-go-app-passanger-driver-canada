@@ -219,8 +219,8 @@ export function FareRulesManager({ refreshKey }: { refreshKey: number }) {
       {loading ? (
         <p className="muted">Loading fare rules…</p>
       ) : (
-        <div style={{ overflowX: 'auto' }}>
-          <table className="table" style={{ width: '100%' }}>
+        <div className="table-wrap">
+          <table className="data">
             <thead>
               <tr>
                 <th>Vehicle category</th>

@@ -274,8 +274,8 @@ export function VehicleCategoriesManager({ onSaved }: { onSaved?: () => void }) 
       {loading ? (
         <p className="muted">Loading vehicle categories…</p>
       ) : (
-        <div style={{ overflowX: 'auto' }}>
-          <table className="table" style={{ width: '100%' }}>
+        <div className="table-wrap">
+          <table className="data">
             <thead>
               <tr>
                 <th>Key</th>
