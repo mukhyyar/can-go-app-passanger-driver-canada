@@ -26,6 +26,7 @@ import {
   CurrentUser,
   type AuthUser,
 } from '../auth/decorators/current-user.decorator';
+import { TrackingService } from '../tracking/tracking.service';
 import { TripService } from './trip.service';
 import { PostRideNotificationService } from './post-ride-notifications.service';
 import { DriverCancellationService } from '../marketplace/driver-cancellation.service';
@@ -139,6 +140,7 @@ export class DriverTripController {
   constructor(
     private readonly trips: TripService,
     @Optional() private readonly driverCancellation?: DriverCancellationService,
+    @Optional() private readonly tracking?: TrackingService,
   ) {}
 
   @Get('cancellation-reasons')
@@ -164,6 +166,11 @@ export class DriverTripController {
       !Number.isNaN(driverLng)
         ? { lat: driverLat, lng: driverLng }
         : null;
+    void this.tracking?.rememberDriverPosition(
+      user.id,
+      driverCoords?.lat,
+      driverCoords?.lng,
+    );
     const eligibility = await this.trips.checkEnRouteEligibility(
       id,
       driverCoords,
@@ -179,6 +186,7 @@ export class DriverTripController {
     @Body() body: { lat?: number; lng?: number } | undefined,
     @Req() req: { ip?: string },
   ) {
+    void this.tracking?.rememberDriverPosition(user.id, body?.lat, body?.lng);
     return this.trips.transition(
       user.id,
       id,
@@ -199,6 +207,7 @@ export class DriverTripController {
     @Body() body: { lat?: number; lng?: number },
     @Req() req: { ip?: string },
   ) {
+    void this.tracking?.rememberDriverPosition(user.id, body?.lat, body?.lng);
     return this.trips.transition(
       user.id,
       id,
@@ -219,6 +228,7 @@ export class DriverTripController {
     @Body() body: { pin?: string; lat?: number; lng?: number },
     @Req() req: { ip?: string },
   ) {
+    void this.tracking?.rememberDriverPosition(user.id, body?.lat, body?.lng);
     return this.trips.transition(
       user.id,
       id,
@@ -245,6 +255,7 @@ export class DriverTripController {
     },
     @Req() req: { ip?: string },
   ) {
+    void this.tracking?.rememberDriverPosition(user.id, body?.lat, body?.lng);
     return this.trips.transition(
       user.id,
       id,
@@ -272,6 +283,7 @@ export class DriverTripController {
     },
     @Req() req: { ip?: string },
   ) {
+    void this.tracking?.rememberDriverPosition(user.id, body?.lat, body?.lng);
     return this.trips.transition(
       user.id,
       id,

@@ -19,12 +19,23 @@ export type GOverlay = {
   setMap: (m: GMap | null) => void;
 };
 
+export type GMarker = GOverlay & {
+  setPosition: (ll: GLatLng) => void;
+  setOptions: (opts: object) => void;
+  addListener: (ev: string, fn: () => void) => { remove: () => void };
+};
+
+export type GInfoWindow = {
+  setContent: (el: HTMLElement) => void;
+  open: (opts: { map: GMap; anchor: GMarker }) => void;
+  close: () => void;
+  addListener: (ev: string, fn: () => void) => { remove: () => void };
+};
+
 export type GMapsNS = {
   Map: new (el: HTMLElement, opts: object) => GMap;
-  Marker: new (opts: object) => GOverlay & {
-    setPosition: (ll: GLatLng) => void;
-    addListener: (ev: string, fn: () => void) => { remove: () => void };
-  };
+  Marker: new (opts: object) => GMarker;
+  InfoWindow: new (opts?: object) => GInfoWindow;
   Polyline: new (opts: object) => GOverlay;
   Circle: new (opts: object) => GCircle;
   Polygon: new (opts: object) => GPolygon;

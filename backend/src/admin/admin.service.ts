@@ -87,23 +87,6 @@ const CANCELLED: RideStatus[] = [
 const UNFULFILLED: RideStatus[] = [RideStatus.EXPIRED, RideStatus.NO_SHOW];
 const CANCELLED_OR_UNFULFILLED: RideStatus[] = [...CANCELLED, ...UNFULFILLED];
 
-/** City-center fallback so pending-KYC / unregistered vehicles still plot. */
-function fallbackCoord(
-  id: string,
-  baseLat?: number | null,
-  baseLng?: number | null,
-) {
-  if (typeof baseLat === 'number' && typeof baseLng === 'number') {
-    return { lat: baseLat, lng: baseLng };
-  }
-  let h = 0;
-  for (let i = 0; i < id.length; i += 1) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return {
-    lat: 43.8341 + ((h % 180) - 90) / 380,
-    lng: -79.5389 + (((h >> 8) % 180) - 90) / 380,
-  };
-}
-
 export type ReportKind = 'rides' | 'finance' | 'drivers' | 'users';
 export type ReportFieldDef = { key: string; label: string };
 export type ReportDatasetMeta = {
@@ -2733,103 +2716,125 @@ export class AdminOpsService {
     });
   }
 
+  /**
+   * Live map. Only positions a phone really sent are returned; drivers without
+   * one are counted, never placed on the map by guesswork.
+   */
   async opsMap() {
-    const onlineSince = new Date(Date.now() - 10 * 60_000);
-    const driverSelect = {
-      id: true,
-      fullName: true,
-      userId: true,
-      isActivated: true,
-      approvalStatus: true,
-      baseLatitude: true,
-      baseLongitude: true,
-      vehicles: { select: { plate: true, name: true }, take: 1 },
-    } as const;
-    const [pings, trips, waiting, pendingDrivers] = await Promise.all([
+    const liveSince = new Date(Date.now() - 5 * 60_000);
+    const [pings, activeTrips, waiting, totalDrivers] = await Promise.all([
       this.prisma.driverLocationCurrent.findMany({
-        include: { driver: { select: driverSelect } },
+        where: { driver: { user: { archivedAt: null } } },
+        select: {
+          driverId: true,
+          lat: true,
+          lng: true,
+          recordedAt: true,
+          driver: {
+            select: {
+              ...DRIVER_IDENTITY,
+              isActivated: true,
+              approvalStatus: true,
+              baseLatitude: true,
+              baseLongitude: true,
+              vehicles: { select: { plate: true }, take: 1 },
+            },
+          },
+        },
         orderBy: { recordedAt: 'desc' },
-        take: 400,
       }),
       this.prisma.ride.findMany({
         where: { status: { in: ACTIVE_TRIP } },
         select: {
           id: true,
           status: true,
-          serviceType: true,
+          pickupAt: true,
           fromLat: true,
           fromLng: true,
-          toLat: true,
-          toLng: true,
           fromLabel: true,
           toLabel: true,
+          isTest: true,
           assignedDriverId: true,
+          passenger: { select: { fullName: true, userId: true } },
         },
-        take: 200,
+        orderBy: { pickupAt: 'asc' },
       }),
       this.prisma.ride.findMany({
         where: { status: { in: OPEN_REQ } },
         select: {
           id: true,
           status: true,
-          serviceType: true,
+          pickupAt: true,
           fromLat: true,
           fromLng: true,
           fromLabel: true,
+          toLabel: true,
+          isTest: true,
+          passenger: { select: { fullName: true, userId: true } },
         },
-        take: 200,
+        orderBy: { pickupAt: 'asc' },
       }),
-      this.prisma.driverProfile.findMany({
-        where: {
-          OR: [
-            { isActivated: false },
-            { approvalStatus: DriverApprovalStatus.PENDING_KYC },
-          ],
-        },
-        select: driverSelect,
-        take: 200,
+      this.prisma.driverProfile.count({
+        where: { user: { archivedAt: null } },
       }),
     ]);
-    const pingIds = new Set(pings.map((p) => p.driverId));
-    const mapped = pings.map((d) => ({
-      lat: d.lat,
-      lng: d.lng,
-      live: d.recordedAt >= onlineSince,
-      hasGps: true,
-      unregistered:
-        !d.driver.isActivated ||
-        d.driver.approvalStatus === DriverApprovalStatus.PENDING_KYC,
-      driver: {
-        id: d.driver.id,
-        fullName: d.driver.fullName,
-        isActivated: d.driver.isActivated,
-        approvalStatus: d.driver.approvalStatus,
-        plate: d.driver.vehicles[0]?.plate,
-      },
-    }));
-    for (const drv of pendingDrivers) {
-      if (pingIds.has(drv.id)) continue;
-      const { lat, lng } = fallbackCoord(
-        drv.id,
-        drv.baseLatitude,
-        drv.baseLongitude,
-      );
-      mapped.push({
-        lat,
-        lng,
-        live: false,
-        hasGps: false,
-        unregistered: true,
+
+    const underway = new Map(
+      activeTrips
+        .filter((t) => t.status !== RideStatus.BOOKED && t.assignedDriverId)
+        .map((t) => [t.assignedDriverId as string, t.id]),
+    );
+    const drivers = pings
+      // Without GPS the driver app sends the saved base address instead.
+      .filter(
+        (p) =>
+          p.lat !== p.driver.baseLatitude || p.lng !== p.driver.baseLongitude,
+      )
+      .map((p) => ({
+        lat: p.lat,
+        lng: p.lng,
+        recordedAt: p.recordedAt,
+        live: p.recordedAt >= liveSince,
+        rideId: underway.get(p.driverId) ?? null,
+        unregistered:
+          !p.driver.isActivated ||
+          p.driver.approvalStatus === DriverApprovalStatus.PENDING_KYC,
         driver: {
-          id: drv.id,
-          fullName: drv.fullName,
-          isActivated: drv.isActivated,
-          approvalStatus: drv.approvalStatus,
-          plate: drv.vehicles[0]?.plate,
+          id: p.driver.id,
+          userId: p.driver.userId,
+          fullName: driverName(p.driver),
+          account: driverAccount(p.driver),
+          plate: p.driver.vehicles[0]?.plate ?? null,
         },
-      });
-    }
-    return { drivers: mapped, trips, waiting };
+      }));
+    const located = new Map(drivers.map((d) => [d.driver.id, d]));
+
+    const trips = activeTrips.map((t) => {
+      const driver = t.assignedDriverId
+        ? located.get(t.assignedDriverId)
+        : undefined;
+      const onBoard =
+        t.status === RideStatus.TRIP_STARTED ||
+        t.status === RideStatus.IN_PROGRESS;
+      // The passenger app sends no position. On board, the passenger is where
+      // the driver is; before that, the pickup point is all that is known.
+      const inCar = onBoard && driver ? driver : null;
+      return {
+        ...t,
+        driverName: driver?.driver.fullName ?? null,
+        lat: inCar?.lat ?? t.fromLat,
+        lng: inCar?.lng ?? t.fromLng,
+        recordedAt: inCar?.recordedAt ?? null,
+        live: inCar?.live ?? false,
+        position: inCar ? ('DRIVER' as const) : ('PICKUP' as const),
+      };
+    });
+    return {
+      drivers,
+      trips,
+      waiting,
+      withoutLocation: Math.max(0, totalDrivers - drivers.length),
+    };
   }
 
   // ---------- Finance ----------

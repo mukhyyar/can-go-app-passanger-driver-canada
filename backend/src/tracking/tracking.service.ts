@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   forwardRef,
 } from '@nestjs/common';
@@ -25,6 +26,8 @@ const ACTIVE_TRIP: RideStatus[] = [
 
 @Injectable()
 export class TrackingService {
+  private readonly logger = new Logger(TrackingService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly store: LocationStoreService,
@@ -148,6 +151,38 @@ export class TrackingService {
     }
 
     return loc;
+  }
+
+  /**
+   * Keeps the position a driver's phone sends along with a trip step (en route,
+   * arrived, start, complete), so the ops map also has it. Never fails the step.
+   */
+  async rememberDriverPosition(userId: string, lat?: number, lng?: number) {
+    if (
+      typeof lat !== 'number' ||
+      typeof lng !== 'number' ||
+      !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)
+    ) {
+      return;
+    }
+    try {
+      const driver = await this.prisma.driverProfile.findUnique({
+        where: { userId },
+        select: { id: true },
+      });
+      if (!driver) return;
+      const at = { lat, lng, recordedAt: new Date() };
+      const unknown = { heading: null, speedMps: null, accuracyM: null };
+      await this.prisma.driverLocationCurrent.upsert({
+        where: { driverId: driver.id },
+        create: { driverId: driver.id, ...at },
+        update: { ...at, ...unknown },
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Driver position not saved: ${err instanceof Error ? err.message : err}`,
+      );
+    }
   }
 
   async getRideLocation(userId: string, rideId: string) {
