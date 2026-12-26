@@ -1,3 +1,4 @@
+import { DriverWalletService } from '../wallet/driver-wallet.service';
 jest.mock('@nestjs/config', () => ({
   ConfigService: jest.fn().mockImplementation(() => ({
     get: jest.fn(),
@@ -285,10 +286,71 @@ describe('AdminOpsService Finance Suite', () => {
       ['new', 0, '0.00'],
     ]);
     expect(wallet.computeBalances).toHaveBeenCalledTimes(1);
-    expect(prisma.driverProfile.findMany.mock.calls[0][0].where.OR).toEqual([
-      { user: { archivedAt: null } },
-      { id: { in: ['paid'] } },
-    ]);
+    expect(prisma.driverProfile.findMany.mock.calls[0][0].where).toBeUndefined();
+  });
+
+  it('every driver page lists the same drivers with the same names', async () => {
+    const user = (x: object) => ({
+      email: null,
+      phoneE164: null,
+      isSuspended: false,
+      isTestAccount: false,
+      archivedAt: null,
+      passengerProfile: null,
+      ...x,
+    });
+    const profiles = [
+      { id: 'd1', userId: 'u1', fullName: 'Ann', user: user({}) },
+      { id: 'd2', userId: 'u2', fullName: '', user: user({ phoneE164: '+15550001' }) },
+      { id: 'd3', userId: 'u3', fullName: '', user: user({ passengerProfile: { fullName: 'Dual' } }) },
+      { id: 'abcdef123456', userId: 'u4', fullName: ' ', user: user({}) },
+      { id: 'd5', userId: 'u5', fullName: 'Tess', user: user({ isTestAccount: true }) },
+      { id: 'd6', userId: 'u6', fullName: 'Gone', user: user({ archivedAt: new Date() }) },
+    ];
+    const prisma: any = {
+      ride: {
+        findMany: jest.fn().mockResolvedValue([
+          { assignedDriverId: 'd5', currency: 'CAD', priceSnapshot: { bidAmount: 100, driverEarning: 100 }, financial: null },
+        ]),
+        groupBy: jest.fn().mockResolvedValue([]),
+      },
+      driverWalletEntry: {
+        findMany: jest.fn().mockResolvedValue([]),
+        groupBy: jest.fn().mockResolvedValue([]),
+      },
+      driverProfile: { findMany: jest.fn().mockResolvedValue(profiles) },
+    };
+    const svc = makeService(prisma);
+    const wallet = new DriverWalletService(prisma, { get: () => undefined } as any, {} as any, {} as any);
+    const zero = new Prisma.Decimal(0);
+    jest.spyOn(wallet as any, 'dbNow').mockResolvedValue(new Date());
+    jest.spyOn(wallet, 'computeBalances').mockResolvedValue({
+      available: zero, pending: zero, processingPayouts: zero,
+      lifetimeEarned: zero, lifetimePaidOut: zero, nextAvailableAt: null,
+    } as any);
+
+    const row = (r: any) => `${r.fullName}|${r.account}`;
+    const expected = [
+      '+15550001|PROFILE_INCOMPLETE',
+      'Ann|ACTIVE',
+      'Dual|PROFILE_INCOMPLETE',
+      'Gone|DELETED',
+      'No name (123456)|PROFILE_INCOMPLETE',
+      'Tess|TEST',
+    ];
+    const earnings = await svc.earnings('all');
+    const wallets = await wallet.adminListDriverWallets();
+    expect(earnings.items.map(row).sort()).toEqual(expected);
+    expect((await svc.listDrivers()).map(row).sort()).toEqual(expected);
+    expect(wallets.items.map(row).sort()).toEqual(expected);
+    expect(wallets.summary.totalDrivers).toBe(6);
+    for (const [q] of prisma.driverProfile.findMany.mock.calls) {
+      expect(q.where).toBeUndefined();
+      expect(q.take).toBeUndefined();
+    }
+    // The test driver's trip shows on the row, not in the totals.
+    expect(earnings.items.find((i) => i.id === 'd5')?.n).toBe(1);
+    expect(earnings.summary.trips).toBe(0);
   });
 
   it('getPayment synthesizes resolvedFinancial from priceSnapshot when RideFinancial is absent', async () => {

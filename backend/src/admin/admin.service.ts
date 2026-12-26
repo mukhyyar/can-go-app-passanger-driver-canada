@@ -51,6 +51,11 @@ import {
 } from '../marketplace/pricing.service';
 import { DriverWalletService } from '../wallet/driver-wallet.service';
 import {
+  DRIVER_IDENTITY,
+  driverAccount,
+  driverName,
+} from '../drivers/driver-roster';
+import {
   asNum,
   rangeStart,
   ridePublicCode,
@@ -2310,6 +2315,9 @@ export class AdminOpsService {
       where: { userId, tagId },
     });
     await this.audit(adminId, 'USER_TAG_REMOVED', 'User', userId, {
+            isTestAccount: true,
+            archivedAt: true,
+            passengerProfile: { select: { fullName: true } },
       ip,
       meta: { tagId },
     });
@@ -2334,7 +2342,6 @@ export class AdminOpsService {
         _count: { select: { offers: true, documents: true } },
       },
       orderBy: { updatedAt: 'desc' },
-      take: 150,
     });
     const driverIds = drivers.map((d) => d.id);
     const rides = await this.prisma.ride.groupBy({
@@ -2362,6 +2369,8 @@ export class AdminOpsService {
     return drivers.map((d) => {
       const loc = d.locationCurrent;
       const online = !!loc && loc.recordedAt >= onlineSince;
+        fullName: driverName(d),
+        account: driverAccount(d),
       const stats = counts.get(d.id) ?? {
         completed: 0,
         cancelled: 0,
@@ -2986,10 +2995,10 @@ export class AdminOpsService {
     const drivers = driverIds.length
       ? await this.reporting.driverProfile.findMany({
           where: { id: { in: driverIds } },
-          select: { id: true, fullName: true },
+          select: DRIVER_IDENTITY,
         })
       : [];
-    const driverNameMap = new Map(drivers.map((d) => [d.id, d.fullName]));
+    const driverNameMap = new Map(drivers.map((d) => [d.id, driverName(d)]));
 
     let totalGrossFares = 0;
     let passengerMarketplaceFees = 0;
@@ -3124,10 +3133,10 @@ export class AdminOpsService {
     const drivers = driverIds.length
       ? await this.reporting.driverProfile.findMany({
           where: { id: { in: driverIds } },
-          select: { id: true, fullName: true },
+          select: DRIVER_IDENTITY,
         })
       : [];
-    const driverNameMap = new Map(drivers.map((d) => [d.id, d.fullName]));
+    const driverNameMap = new Map(drivers.map((d) => [d.id, driverName(d)]));
 
     const capturedPayments = payments.filter((p) =>
       isCapturedPaymentStatus(p.status),
@@ -3719,15 +3728,23 @@ export class AdminOpsService {
     const createdFilter =
       range === 'all' ? undefined : { gte: start, lte: end };
     const [rides, walletDrivers] = await Promise.all([
-      this.reporting.ride.findMany({
+      this.prisma.ride.findMany({
         where: {
           status: RideStatus.COMPLETED,
           assignedDriverId: { not: null },
+    const drivers = await this.prisma.driverProfile.findMany({
+      select: DRIVER_IDENTITY,
+    });
+    const testIds = drivers
+      .filter((d) => d.user?.isTestAccount)
+      .map((d) => d.id);
           ...(createdFilter ? { createdAt: createdFilter } : {}),
         },
         select: {
           assignedDriverId: true,
           priceSnapshot: true,
+          // Test drivers show their own trips; they are kept out of the totals.
+          OR: [{ isTest: false }, { assignedDriverId: { in: testIds } }],
           currency: true,
           financial: true,
         },
@@ -3769,16 +3786,21 @@ export class AdminOpsService {
       cur.n += 1;
       byDriver.set(r.assignedDriverId, cur);
     }
-    const ids = [...byDriver.keys(), ...walletDrivers.map((w) => w.driverId)];
-    // Every driver, plus deleted ones that still have trips or a balance.
-    const drivers = await this.reporting.driverProfile.findMany({
-      where: { OR: [{ user: { archivedAt: null } }, { id: { in: ids } }] },
-      select: { id: true, fullName: true, userId: true },
-    });
-    const hasMoney = new Set(ids);
+    const hasMoney = new Set([
+      ...byDriver.keys(),
+      ...walletDrivers.map((w) => w.driverId),
+    ]);
 
     const items = await Promise.all(
-      drivers.map(async (d) => {
+      drivers.map(async (profile) => {
+        const d = {
+          id: profile.id,
+          userId: profile.userId,
+          fullName: driverName(profile),
+          email: profile.user?.email ?? null,
+          phoneE164: profile.user?.phoneE164 ?? null,
+          account: driverAccount(profile),
+        };
         const stats = byDriver.get(d.id) ?? {
           grossFare: 0,
           commission: 0,
@@ -3844,7 +3866,9 @@ export class AdminOpsService {
         a.fullName.localeCompare(b.fullName),
     );
 
-    const summary = items.reduce(
+    const isTest = new Set(testIds);
+    const counted = items.filter((r) => !isTest.has(r.id));
+    const summary = counted.reduce(
       (acc, r) => ({
         trips: acc.trips + r.n,
         grossFare: round2(acc.grossFare + r.grossFare),
@@ -3895,7 +3919,11 @@ export class AdminOpsService {
     stripeChargesEnabled?: boolean | null;
     stripePayoutsEnabled?: boolean | null;
     updatedAt: Date;
-    user?: { email: string | null; phoneE164: string | null } | null;
+    user?: {
+      email: string | null;
+      phoneE164: string | null;
+      passengerProfile?: { fullName: string } | null;
+    } | null;
   }) {
     const payout = this.parsePayoutSettings(driver.payoutSettingsJson);
     const stripeActive =
@@ -3913,7 +3941,7 @@ export class AdminOpsService {
     return {
       driverId: driver.id,
       userId: driver.userId,
-      fullName: driver.fullName,
+      fullName: driverName(driver),
       email: driver.user?.email ?? null,
       phoneE164: driver.user?.phoneE164 ?? null,
       approvalStatus: driver.approvalStatus,
@@ -3959,7 +3987,7 @@ export class AdminOpsService {
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
         updatedAt: true,
-        user: { select: { email: true, phoneE164: true } },
+        user: DRIVER_IDENTITY.user,
       },
       orderBy: { updatedAt: 'desc' },
       take: 500,
@@ -3994,7 +4022,7 @@ export class AdminOpsService {
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
         updatedAt: true,
-        user: { select: { email: true, phoneE164: true } },
+        user: DRIVER_IDENTITY.user,
       },
     });
     if (!driver) throw new NotFoundException('Driver profile not found');
@@ -4017,7 +4045,7 @@ export class AdminOpsService {
         isActivated: true,
         payoutSettingsJson: true,
         updatedAt: true,
-        user: { select: { email: true, phoneE164: true } },
+        user: DRIVER_IDENTITY.user,
       },
     });
     if (!driver) throw new NotFoundException('Driver profile not found');
@@ -4082,7 +4110,7 @@ export class AdminOpsService {
         isActivated: true,
         payoutSettingsJson: true,
         updatedAt: true,
-        user: { select: { email: true, phoneE164: true } },
+        user: DRIVER_IDENTITY.user,
       },
     });
 

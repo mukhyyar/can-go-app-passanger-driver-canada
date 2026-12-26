@@ -7,6 +7,7 @@ import { useAuth } from '../../../lib/auth';
 import { useToast } from '../../../components/toast';
 import { Chip, money, statusTone, when } from '../../../components/ui';
 import { DataGrid } from '../../../components/data-grid';
+import { driverAccountColumn } from '../../../components/driver-account-column';
 import type { GridColumn } from '../../../lib/grid';
 
 type DriverWalletSummaryRow = {
@@ -15,6 +16,7 @@ type DriverWalletSummaryRow = {
   fullName: string;
   email: string | null;
   phoneE164: string | null;
+  account: string;
   approvalStatus: string;
   isActivated: boolean;
   completedTrips: number;
@@ -181,13 +183,15 @@ export default function DriverWalletPage() {
       render: (r) => <strong>{String(r.fullName || r.email || r.driverId)}</strong>,
     },
     {
-      key: 'email',
+      key: 'contact',
       label: 'Contact',
       type: 'text',
+      getValue: (r) => r.phoneE164 || r.email,
       render: (r) => (
-        <span className="muted">{String(r.email || r.phoneE164 || '—')}</span>
+        <span className="muted">{String(r.phoneE164 || r.email || '—')}</span>
       ),
     },
+    driverAccountColumn,
     { key: 'completedTrips', label: 'Trips', type: 'number', align: 'right' },
     {
       key: 'balance',
@@ -233,7 +237,7 @@ export default function DriverWalletPage() {
     },
     {
       key: 'approvalStatus',
-      label: 'Status',
+      label: 'KYC',
       type: 'enum',
       render: (r) => (
         <Chip tone={statusTone(String(r.approvalStatus))}>

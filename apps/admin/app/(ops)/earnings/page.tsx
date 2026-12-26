@@ -5,12 +5,16 @@ import { useRouter } from 'next/navigation';
 import { api } from '../../../lib/api';
 import { Chip, money } from '../../../components/ui';
 import { DataGrid } from '../../../components/data-grid';
+import { driverAccountColumn } from '../../../components/driver-account-column';
 import type { GridColumn } from '../../../lib/grid';
 
 type DriverEarningRow = {
   id: string;
   fullName: string;
   userId: string;
+  email: string | null;
+  phoneE164: string | null;
+  account: string;
   n: number;
   grossFare: number;
   commission: number;
@@ -68,7 +72,15 @@ export default function DriverEarningsPage() {
   }, [load]);
 
   const columns: GridColumn[] = [
-    { key: 'fullName', label: 'Driver', type: 'text' },
+    { key: 'fullName', label: 'Driver', type: 'text', render: (r) => <strong>{String(r.fullName)}</strong> },
+    {
+      key: 'contact',
+      label: 'Contact',
+      type: 'text',
+      getValue: (r) => r.phoneE164 || r.email,
+      render: (r) => <span className="muted">{String(r.phoneE164 || r.email || '—')}</span>,
+    },
+    driverAccountColumn,
     { key: 'n', label: 'Trips', type: 'number', align: 'right' },
     {
       key: 'grossFare',
@@ -144,7 +156,7 @@ export default function DriverEarningsPage() {
           <h1 className="page-title">Driver earnings</h1>
           <p className="page-sub" style={{ marginBottom: 0 }}>
             Every driver, including those without trips. Trips and fares follow the chosen period;
-            wallet amounts are always current.
+            wallet amounts are always current. Test accounts are listed but not counted in the totals.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

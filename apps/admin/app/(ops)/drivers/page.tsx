@@ -7,6 +7,7 @@ import {
   runBulkWatchlist,
   type DataGridBulkHelpers,
 } from '../../../components/list-page';
+import { driverAccountColumn } from '../../../components/driver-account-column';
 import { useToast } from '../../../components/toast';
 import { CreateUserModal } from '../../../components/users/create-user-modal';
 import { SuspendUserModal } from '../../../components/users/suspend-modal';
@@ -191,6 +192,16 @@ export default function Page() {
         )}
         columns={[
           { key: 'fullName', label: 'Name', type: 'text' },
+          {
+            key: 'contact',
+            label: 'Contact',
+            type: 'text',
+            getValue: (r) => {
+              const u = (r.user ?? {}) as { phoneE164?: string | null; email?: string | null };
+              return u.phoneE164 || u.email;
+            },
+          },
+          driverAccountColumn,
           { key: 'presence', label: 'Presence', type: 'enum', render: (r) => <StatusCell value={r.presence} /> },
           { key: 'approvalStatus', label: 'KYC', type: 'enum', render: (r) => <StatusCell value={r.approvalStatus} /> },
           { key: 'stats.completed', label: 'Completed', type: 'number', render: (r) => String((r.stats as { completed?: number })?.completed ?? 0) },

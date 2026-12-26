@@ -36,6 +36,12 @@ import {
   moneyZero,
   normalizeMoney,
 } from './money.util';
+import {
+  DRIVER_IDENTITY,
+  type DriverAccount,
+  driverAccount,
+  driverName,
+} from '../drivers/driver-roster';
 
 export type WalletErrorCode =
   | 'PAYOUT_METHOD_REQUIRED'
@@ -1597,14 +1603,9 @@ export class DriverWalletService {
       this.prisma.driverProfile.findMany({
         orderBy: { createdAt: 'desc' },
         select: {
-          id: true,
-          fullName: true,
-          userId: true,
+          ...DRIVER_IDENTITY,
           approvalStatus: true,
           isActivated: true,
-          user: {
-            select: { email: true, phoneE164: true, isTestAccount: true },
-          },
         },
       }),
       this.prisma.ride.groupBy({
@@ -1651,6 +1652,7 @@ export class DriverWalletService {
       driverId: string;
       userId: string;
       fullName: string;
+      account: DriverAccount;
       email: string | null;
       phoneE164: string | null;
       approvalStatus: DriverApprovalStatus;
@@ -1679,7 +1681,8 @@ export class DriverWalletService {
           return {
             driverId: dr.id,
             userId: dr.userId,
-            fullName: dr.fullName,
+            fullName: driverName(dr),
+            account: driverAccount(dr),
             email: dr.user?.email ?? null,
             phoneE164: dr.user?.phoneE164 ?? null,
             approvalStatus: dr.approvalStatus,
@@ -1737,7 +1740,7 @@ export class DriverWalletService {
     return {
       currency,
       summary: {
-        totalDrivers: cleanItems.length - testIds.size,
+        totalDrivers: cleanItems.length,
         driversWithBalance,
         totalBalance: moneyToString(totalBalance, currency),
         totalAvailable: moneyToString(totalAvailable, currency),
@@ -1795,12 +1798,7 @@ export class DriverWalletService {
       take: limit + 1,
       include: {
         driver: {
-          select: {
-            id: true,
-            fullName: true,
-            userId: true,
-            user: { select: { email: true, phoneE164: true } },
-          },
+          select: DRIVER_IDENTITY,
         },
         ride: {
           select: {
@@ -1824,7 +1822,7 @@ export class DriverWalletService {
         driver: {
           id: e.driver.id,
           userId: e.driver.userId,
-          fullName: e.driver.fullName,
+          fullName: driverName(e.driver),
           email: e.driver.user.email,
           phoneE164: e.driver.user.phoneE164,
         },
@@ -1845,7 +1843,14 @@ export class DriverWalletService {
     const driver = await this.prisma.driverProfile.findUnique({
       where: { id: driverId },
       include: {
-        user: { select: { id: true, email: true, phoneE164: true } },
+        user: {
+          select: {
+            id: true,
+            email: true,
+            phoneE164: true,
+            passengerProfile: { select: { fullName: true } },
+          },
+        },
       },
     });
     if (!driver) throw new NotFoundException('Driver not found');
@@ -1862,7 +1867,7 @@ export class DriverWalletService {
       driver: {
         id: driver.id,
         userId: driver.userId,
-        fullName: driver.fullName,
+        fullName: driverName(driver),
         email: driver.user.email,
         phoneE164: driver.user.phoneE164,
         approvalStatus: driver.approvalStatus,
