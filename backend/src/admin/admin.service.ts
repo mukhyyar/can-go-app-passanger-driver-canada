@@ -208,6 +208,21 @@ const CASE_PERSON_SELECT = {
 } satisfies Prisma.UserSelect;
 
 /** Ride chat messages carry the sender's role in front of the text. */
+/** The one placeholder a message to many people can fill in. */
+const NAME_TAG = /\{\{\s*userName\s*\}\}/gi;
+
+/** Refuses placeholders nobody would replace, e.g. {{fare}} without a ride. */
+function assertPlaceholders(...texts: string[]) {
+  const unknown = texts
+    .flatMap((t) => (t ?? '').replace(NAME_TAG, '').match(/\{\{[^}]*\}\}/g))
+    .filter(Boolean);
+  if (unknown.length) {
+    throw new BadRequestException(
+      `Please remove ${[...new Set(unknown)].join(', ')}. Only {{userName}} can be filled in for a message sent from here.`,
+    );
+  }
+}
+
 function chatText(raw: string) {
   const tag = raw.match(/^<!--role:(PASSENGER|DRIVER|SUPPORT)-->/);
   return { role: tag?.[1] ?? null, body: tag ? raw.slice(tag[0].length) : raw };
@@ -5373,6 +5388,7 @@ export class AdminOpsService {
     body: string;
     active?: boolean;
   }) {
+    assertPlaceholders(data.title, data.body);
     if (data.id) {
       return this.prisma.notificationTemplate.update({
         where: { id: data.id },
@@ -5384,16 +5400,23 @@ export class AdminOpsService {
         },
       });
     }
-    return this.prisma.notificationTemplate.upsert({
+    const taken = await this.prisma.notificationTemplate.findUnique({
       where: { key: data.key },
-      create: {
+      select: { id: true },
+    });
+    if (taken) {
+      throw new ConflictException(
+        `A template with the key "${data.key}" already exists. Edit that one or use another key.`,
+      );
+    }
+    return this.prisma.notificationTemplate.create({
+      data: {
         key: data.key,
         channel: data.channel,
         title: data.title,
         body: data.body,
         active: data.active ?? true,
       },
-      update: { title: data.title, body: data.body, channel: data.channel },
     });
   }
 
@@ -5493,6 +5516,7 @@ export class AdminOpsService {
       guestBanner?: boolean;
     },
   ) {
+    assertPlaceholders(dto.title, dto.body);
     const campaign = await this.prisma.notificationCampaign.create({
       data: {
         title: dto.title,
@@ -5513,8 +5537,8 @@ export class AdminOpsService {
     if (dto.guestBanner || dto.segment === 'GUESTS') {
       await this.prisma.inAppAnnouncement.create({
         data: {
-          title: dto.title,
-          body: dto.body,
+          title: dto.title.replace(NAME_TAG, 'there'),
+          body: dto.body.replace(NAME_TAG, 'there'),
           imageUrl: dto.imageUrl,
           ctaUrl: dto.deepLink,
           ctaLabel: dto.deepLink ? 'Open' : null,
@@ -5533,7 +5557,34 @@ export class AdminOpsService {
     let failed = 0;
     let noContact = 0;
     let error: string | undefined;
+    const names = new Map(
+      `${dto.title}${dto.body}`.includes('{{')
+        ? (
+            await this.prisma.user.findMany({
+              where: { id: { in: users.map((u) => u.id) } },
+              select: {
+                id: true,
+                role: true,
+                passengerProfile: { select: { fullName: true } },
+                driverProfile: { select: { fullName: true } },
+              },
+            })
+          ).map((u) => {
+            const driver = u.driverProfile?.fullName.trim();
+            const passenger = u.passengerProfile?.fullName.trim();
+            const name =
+              u.role === UserRole.DRIVER
+                ? driver || passenger
+                : passenger || driver;
+            return [u.id, name || 'there'] as const;
+          })
+        : [],
+    );
     for (const u of users) {
+      const fill = (t: string) =>
+        t.replace(NAME_TAG, () => names.get(u.id) ?? 'there');
+      const title = fill(dto.title);
+      const body = fill(dto.body);
       if (dto.channel === 'sms' || dto.channel === 'email') {
         const to = dto.channel === 'sms' ? u.phoneE164 : u.email;
         if (!to) {
@@ -5543,14 +5594,14 @@ export class AdminOpsService {
         let failure: string | undefined;
         try {
           if (dto.channel === 'sms') {
-            await this.sms.sendSms(to, dto.body);
+            await this.sms.sendSms(to, body);
           } else {
             if (!this.email) throw new Error('Email service is not available');
             const delivered = await this.email.sendTemplate(
               dto.templateKey ?? 'admin_broadcast',
               to,
-              dto.title,
-              broadcastEmailHtml(dto.title, dto.body),
+              title,
+              broadcastEmailHtml(title, body),
               { throwOnError: true },
             );
             if (!delivered) throw new Error('Email was not sent');
@@ -5566,8 +5617,8 @@ export class AdminOpsService {
           .logDelivery({
             userId: u.id,
             channel: dto.channel,
-            title: dto.title,
-            body: dto.body,
+            title,
+            body,
             status: failure ? 'failed' : 'sent',
             errorCode: failure,
             templateKey: dto.templateKey,
@@ -5576,8 +5627,8 @@ export class AdminOpsService {
       } else {
         const result = await this.notifications.sendToUser({
           userId: u.id,
-          title: dto.title,
-          body: dto.body,
+          title,
+          body,
           templateKey: dto.templateKey ?? 'admin_broadcast',
           imageUrl: dto.imageUrl,
           eventId: `campaign.${campaign.id}.${u.id}`,
@@ -5587,7 +5638,15 @@ export class AdminOpsService {
             ...(dto.deepLink ? { deepLink: dto.deepLink } : {}),
           },
         });
-        if (!('skipped' in result && result.skipped)) sent += 1;
+        if (Number(result.sent) > 0) sent += 1;
+        else if ('reason' in result && result.reason === 'fcm_unconfigured') {
+          failed += 1;
+          error ??= 'Push is not set up on the server';
+        } else if ('skipped' in result && result.skipped) noContact += 1;
+        else {
+          failed += 1;
+          error ??= 'The phone did not accept it (see Delivery Logs)';
+        }
       }
     }
     await this.prisma.notificationCampaign.update({

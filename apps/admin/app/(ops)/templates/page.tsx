@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { api } from '../../../lib/api';
 import { Chip, Drawer, statusTone, when } from '../../../components/ui';
 import { DataGrid } from '../../../components/data-grid';
@@ -16,16 +17,8 @@ export type Template = {
   updatedAt?: string;
 };
 
-const COMMON_VARS = [
-  { tag: '{{userName}}', label: 'User Name', sample: 'Alex Mercer' },
-  { tag: '{{driverName}}', label: 'Driver Name', sample: 'Michael Chen' },
-  { tag: '{{rideCode}}', label: 'Ride Code', sample: 'CG-RIDE-18XF' },
-  { tag: '{{pickupAddress}}', label: 'Pickup', sample: '100 King St W, Toronto' },
-  { tag: '{{dropoffAddress}}', label: 'Dropoff', sample: 'Pearson Terminal 1' },
-  { tag: '{{fare}}', label: 'Fare', sample: 'CA$34.50' },
-  { tag: '{{otp}}', label: 'OTP Code', sample: '492815' },
-  { tag: '{{vehiclePlate}}', label: 'Plate', sample: 'ONT-8392' },
-];
+/** Filled in for each person when the message is sent. */
+const COMMON_VARS = [{ tag: '{{userName}}', label: 'User Name', sample: 'Alex Mercer' }];
 
 function channelTone(ch: string): 'info' | 'warn' | 'action' | 'default' {
   const c = ch.toLowerCase();
@@ -44,6 +37,7 @@ function renderSampleText(text: string): string {
 }
 
 export default function TemplatesPage() {
+  const router = useRouter();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(false);
   const [channelFilter, setChannelFilter] = useState<'all' | 'push' | 'sms' | 'email'>('all');
@@ -198,7 +192,7 @@ export default function TemplatesPage() {
             Notification Templates
           </h1>
           <p className="page-sub" style={{ margin: '4px 0 0', color: 'var(--muted)' }}>
-            Manage automated transactional messages, OTP formats, trip alerts, and email notifications.
+            Saved messages for the Send tab. Saving one does not send it: choose “Use”, pick who gets it, then send. Automatic messages (ride updates, OTP, suspensions) are not controlled from here.
           </p>
         </div>
         <button
@@ -328,17 +322,34 @@ export default function TemplatesPage() {
             render: (r) => {
               const tpl = r as unknown as Template;
               return (
-                <button
-                  type="button"
-                  className="btn sm ghost"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openDrawer(tpl);
-                  }}
-                  style={{ fontSize: 12, padding: '4px 10px' }}
-                >
-                  Edit
-                </button>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={!tpl.active}
+                    title={tpl.active ? 'Open the Send tab with this message' : 'Turn the template on first'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      router.push(
+                        `/notifications?channel=${tpl.channel.toLowerCase()}&template=${encodeURIComponent(tpl.key)}`,
+                      );
+                    }}
+                    style={{ fontSize: 12, padding: '4px 10px' }}
+                  >
+                    Use
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm ghost"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openDrawer(tpl);
+                    }}
+                    style={{ fontSize: 12, padding: '4px 10px' }}
+                  >
+                    Edit
+                  </button>
+                </div>
               );
             },
           },
@@ -389,7 +400,7 @@ export default function TemplatesPage() {
               />
               {!isNew ? (
                 <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
-                  Template keys are permanent system identifiers used in backend notification triggers.
+                  The key cannot be changed after the template is created.
                 </div>
               ) : (
                 <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
@@ -417,7 +428,7 @@ export default function TemplatesPage() {
 
               <div>
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>
-                  Trigger Status
+                  Status
                 </label>
                 <div style={{ display: 'flex', alignItems: 'center', height: 38 }}>
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
@@ -427,7 +438,7 @@ export default function TemplatesPage() {
                       onChange={(e) => setActiveInput(e.target.checked)}
                       style={{ width: 16, height: 16, cursor: 'pointer', accentColor: 'var(--brand)' }}
                     />
-                    <span>Active & Enabled</span>
+                    <span>Show it in the Send tab</span>
                   </label>
                 </div>
               </div>
@@ -463,7 +474,7 @@ export default function TemplatesPage() {
               {/* Dynamic Tag Injector Pills */}
               <div style={{ marginBottom: 8 }}>
                 <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4, fontWeight: 600 }}>
-                  Insert dynamic placeholders:
+                  Insert the person’s name:
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                   {COMMON_VARS.map((v) => (
@@ -496,7 +507,7 @@ export default function TemplatesPage() {
                 rows={5}
                 value={bodyInput}
                 onChange={(e) => setBodyInput(e.target.value)}
-                placeholder="Write your template copy here... Use dynamic placeholders like {{userName}} or {{fare}}."
+                placeholder="Write your template copy here... Use {{userName}} for the person’s name."
                 required
                 style={{ width: '100%', fontFamily: 'inherit', resize: 'vertical' }}
               />

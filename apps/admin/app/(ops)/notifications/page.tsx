@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { api } from '../../../lib/api';
@@ -38,6 +38,8 @@ type UserHit = {
   passengerProfile?: { fullName?: string } | null;
   driverProfile?: { fullName?: string } | null;
 };
+
+type Template = { key: string; channel: string; title: string; body: string; active: boolean };
 
 const CHANNEL_TABS = [
   { id: 'push', label: 'Push Notifications' },
@@ -78,6 +80,29 @@ function NotificationsInner() {
 
   const [msg, setMsg] = useState<{ text: string; tone: 'ok' | 'bad' } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Saved templates that can be used on this channel
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const wantedTemplate = sp.get('template');
+  const applied = useRef<string | null>(null);
+  useEffect(() => {
+    api<Template[]>('/admin/notifications/templates')
+      .then((d) => setTemplates(Array.isArray(d) ? d.filter((t) => t.active) : []))
+      .catch(() => setTemplates([]));
+  }, []);
+  const applyTemplate = useCallback((t: Template) => {
+    setTitle(t.title);
+    setBody(t.body);
+    setMsg(null);
+  }, []);
+  useEffect(() => {
+    if (!wantedTemplate || applied.current === wantedTemplate) return;
+    const t = templates.find((x) => x.key === wantedTemplate);
+    if (!t) return;
+    applied.current = wantedTemplate;
+    applyTemplate(t);
+  }, [wantedTemplate, templates, applyTemplate]);
+  const channelTemplates = templates.filter((t) => t.channel.toLowerCase() === channelParam);
 
   // Load deliveries
   const loadDeliveries = useCallback(() => {
@@ -172,14 +197,17 @@ function NotificationsInner() {
           }),
         },
       );
-      const contact = channelParam === 'sms' ? 'phone number' : 'email address';
+      const skipped =
+        channelParam === 'push'
+          ? 'skipped: the app is not installed or notifications are not allowed on their phone'
+          : `skipped, no ${channelParam === 'sms' ? 'phone number' : 'email address'} on the account`;
       setMsg({
         text: [
           `Sent to ${res.sent} of ${res.recipients ?? estimate ?? '—'} recipient(s).`,
           res.failed ? `${res.failed} failed: ${res.error ?? 'unknown error'}.` : '',
-          res.noContact ? `${res.noContact} skipped, no ${contact} on the account.` : '',
+          res.noContact ? `${res.noContact} ${skipped}.` : '',
         ].filter(Boolean).join(' '),
-        tone: channelParam === 'push' || (res.sent > 0 && !res.failed) ? 'ok' : 'bad',
+        tone: (segment === 'GUESTS' || res.sent > 0) && !res.failed ? 'ok' : 'bad',
       });
       loadDeliveries();
     } catch (e) {
@@ -251,6 +279,34 @@ function NotificationsInner() {
               <Chip tone={channelParam === 'sms' ? 'warn' : channelParam === 'email' ? 'info' : 'action'}>
                 {channelParam.toUpperCase()}
               </Chip>
+            </div>
+
+            {/* Saved template */}
+            <div style={{ marginBottom: 14 }}>
+              <label className="label-xs" htmlFor="use-template">Use a template (optional)</label>
+              <select
+                id="use-template"
+                className="field"
+                style={{ width: '100%' }}
+                value={channelTemplates.find((t) => t.title === title && t.body === body)?.key ?? ''}
+                disabled={!channelTemplates.length}
+                onChange={(e) => {
+                  const t = channelTemplates.find((x) => x.key === e.target.value);
+                  if (t) applyTemplate(t);
+                }}
+              >
+                <option value="">
+                  {channelTemplates.length ? 'Choose a template…' : `No active ${channelParam} templates`}
+                </option>
+                {channelTemplates.map((t) => (
+                  <option key={t.key} value={t.key}>
+                    {t.title} ({t.key})
+                  </option>
+                ))}
+              </select>
+              <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>
+                It fills in the text below; you can still change it before sending. {'{{userName}}'} becomes each person’s name.
+              </p>
             </div>
 
             {/* Audience Segment */}
