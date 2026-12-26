@@ -1,3 +1,5 @@
+import { ActivityController } from './activity.controller';
+import { ActivityService } from './activity.service';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { ChatModule } from '../chat/chat.module';
@@ -27,6 +29,7 @@ import { AdminAnalyticsController } from './analytics.controller';
     MarketplaceModule,
   ],
   controllers: [
+    ActivityController,
     CaseActionsController,
     AdminNoticesController,
     AdminTeamController,
@@ -34,6 +37,7 @@ import { AdminAnalyticsController } from './analytics.controller';
     AdminAnalyticsController,
   ],
   providers: [
+    ActivityService,
     CaseActionsService,
     AdminOpsService,
     AdminRbacService,

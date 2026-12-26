@@ -5683,26 +5683,6 @@ export class AdminOpsService {
     return users;
   }
 
-  listAudit(params: { action?: string; resource?: string; q?: string }) {
-    const where: Prisma.AuditLogWhereInput = {};
-    if (params.action)
-      where.action = { contains: params.action, mode: 'insensitive' };
-    if (params.resource) where.resource = params.resource;
-    if (params.q) {
-      where.OR = [
-        { action: { contains: params.q, mode: 'insensitive' } },
-        { resourceId: params.q },
-        { reason: { contains: params.q, mode: 'insensitive' } },
-      ];
-    }
-    return this.prisma.auditLog.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      take: 150,
-      include: { actor: { select: { id: true, email: true } } },
-    });
-  }
-
   listSessions() {
     return this.prisma.userSession.findMany({
       orderBy: { lastSeenAt: 'desc' },

@@ -1038,16 +1038,6 @@ export class AdminOpsController {
     return this.ops.sendBroadcast(user.id, dto);
   }
 
-  @Get('audit-logs')
-  @RequirePermission('audit.view')
-  audit(
-    @Query('action') action?: string,
-    @Query('resource') resource?: string,
-    @Query('q') q?: string,
-  ) {
-    return this.ops.listAudit({ action, resource, q });
-  }
-
   @Get('sessions')
   @RequirePermission('audit.view')
   sessions() {

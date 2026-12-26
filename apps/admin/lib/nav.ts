@@ -174,9 +174,9 @@ export const NAV: NavGroup[] = [
         ],
       },
       {
-        label: 'Activity Logs',
+        label: 'Admin Activity',
         tabs: [
-          { href: '/audit', label: 'Audit Logs', permission: 'audit.view' },
+          { href: '/audit', label: 'Activity', permission: 'audit.view' },
           { href: '/security', label: 'Login / Security', permission: 'audit.view' },
         ],
       },

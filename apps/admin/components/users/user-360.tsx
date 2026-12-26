@@ -508,7 +508,7 @@ export function User360Workspace() {
                 <button
                   type="button"
                   onClick={() => {
-                    router.push(`/audit?q=${id}`);
+                    router.push(`/audit?user=${id}`);
                     close();
                   }}
                 >
@@ -1991,8 +1991,8 @@ function AuditTab({
     <div className="panel">
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h3 style={{ marginTop: 0 }}>Audit trail</h3>
-        <Link className="btn ghost sm" href={`/audit?q=${userId}`}>
-          Open audit module
+        <Link className="btn ghost sm" href={`/audit?user=${userId}`}>
+          Open admin activity
         </Link>
       </div>
       {adminEvents.length === 0 ? (
