@@ -43,17 +43,78 @@ export function clearTokens() {
   localStorage.removeItem(TOKEN_KEY);
 }
 
+/** Fired when the server no longer accepts the saved session. */
+export const AUTH_EXPIRED_EVENT = 'cango:web-auth-expired';
+
+function expiresSoon(accessToken: string): boolean {
+  try {
+    const part = accessToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const { exp } = JSON.parse(atob(part)) as { exp?: number };
+    return typeof exp === 'number' && exp * 1000 < Date.now() + 30_000;
+  } catch {
+    return false;
+  }
+}
+
+let refreshing: Promise<string | null> | null = null;
+
+/**
+ * Swaps the 30-day refresh token for a new access token (which lasts minutes).
+ * Only one swap may run at a time, in any tab: the server treats a second use
+ * of the same refresh token as theft and signs the person out everywhere.
+ * Returns null, after signing out here, when the session is really over.
+ */
+function refreshAccess(failedToken: string): Promise<string | null> {
+  refreshing ??= withTabLock(async () => {
+    const saved = readTokens();
+    if (!saved) return null;
+    // Another tab renewed it while this one waited.
+    if (saved.accessToken !== failedToken) return saved.accessToken;
+    if (saved.refreshToken) {
+      const res = await fetch(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ refreshToken: saved.refreshToken }),
+      });
+      if (res.ok) {
+        const next = (await res.json()) as Tokens;
+        // Signed out while this was running: stay signed out.
+        if (!readTokens()) return null;
+        saveTokens({ accessToken: next.accessToken, refreshToken: next.refreshToken });
+        return next.accessToken;
+      }
+      if (res.status !== 401) {
+        throw new ApiError('Could not reach CAN-RIDE. Please try again.', res.status);
+      }
+    }
+    clearTokens();
+    window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+    return null;
+  }).finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+function withTabLock<T>(fn: () => Promise<T>): Promise<T> {
+  return typeof navigator.locks?.request === 'function'
+    ? (navigator.locks.request('cango_web_refresh', fn) as Promise<T>)
+    : fn();
+}
+
 export async function api<T = unknown>(
   path: string,
   opts: RequestInit & { token?: string | null } = {},
 ): Promise<T> {
-  const headers = new Headers(opts.headers);
-  headers.set('Accept', 'application/json');
-  if (opts.body && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
+  // Pages keep the token they first got, so use the saved, renewed one.
+  let token = opts.token ? (readTokens()?.accessToken ?? opts.token) : null;
+  if (token && expiresSoon(token)) token = (await refreshAccess(token)) ?? token;
+
+  let res = await send(path, opts, token);
+  if (res.status === 401 && token && readTokens()) {
+    const renewed = await refreshAccess(token);
+    if (renewed) res = await send(path, opts, renewed);
   }
-  if (opts.token) headers.set('Authorization', `Bearer ${opts.token}`);
-  const res = await fetch(`${API_BASE}${path}`, { ...opts, headers });
   const text = await res.text();
   let data: unknown = null;
   if (text) {
@@ -77,6 +138,21 @@ export async function api<T = unknown>(
     });
   }
   return data as T;
+}
+
+function send(
+  path: string,
+  opts: RequestInit & { token?: string | null },
+  token: string | null,
+): Promise<Response> {
+  const { token: _unused, ...init } = opts;
+  const headers = new Headers(opts.headers);
+  headers.set('Accept', 'application/json');
+  if (opts.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  return fetch(`${API_BASE}${path}`, { ...init, headers });
 }
 
 function extractError(data: unknown, status: number): string {

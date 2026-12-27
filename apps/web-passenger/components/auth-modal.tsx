@@ -1,8 +1,14 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError } from '../lib/api';
-import { promptAppleIdToken, promptGoogleIdToken } from '../lib/oauth-client';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { API_BASE, ApiError } from '../lib/api';
+import { friendlyAuthError } from '../lib/auth-errors';
+import {
+  preloadApple,
+  promptAppleIdToken,
+  renderGoogleButton,
+} from '../lib/oauth-client';
+import { PHONE_HELP, toE164 } from '../lib/phone';
 import { useAuth } from './auth-provider';
 import {
   OtpInput,
@@ -16,6 +22,8 @@ type Step =
   | 'methods'
   | 'email'
   | 'register'
+  | 'forgot'
+  | 'reset'
   | 'phone'
   | 'otp'
   | 'oauth-local'
@@ -57,6 +65,8 @@ export function AuthModal({
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [verifiedFlash, setVerifiedFlash] = useState(false);
   const [busy, setBusy] = useState(false);
+  const googleHost = useRef<HTMLDivElement>(null);
+  const [google, setGoogle] = useState<'loading' | 'ready' | 'local' | 'off'>('loading');
 
   useEffect(() => {
     if (step !== 'otp' || resendLeft <= 0) return;
@@ -68,6 +78,7 @@ export function AuthModal({
     setStep('methods');
     setError(null);
     setOtp('');
+    setPassword('');
     setChallengeId(null);
     setDebugHint(null);
     setLinkToken(null);
@@ -76,6 +87,12 @@ export function AuthModal({
     setResendNotice(null);
     setVerifiedFlash(false);
     setResendLeft(RESEND_SECONDS);
+  }
+
+  /** Move between forms without carrying the last form's error along. */
+  function goTo(next: Step) {
+    setError(null);
+    setStep(next);
   }
 
   function finishAuthed() {
@@ -90,7 +107,7 @@ export function AuthModal({
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(friendlyAuthError(e));
     } finally {
       setBusy(false);
     }
@@ -125,41 +142,52 @@ export function AuthModal({
     finishAuthed();
   }
 
-  async function onGoogle() {
-    await run(async () => {
-      const cfg = auth.oauthConfig?.google;
-      if (!cfg?.enabled) {
-        throw new Error('Google sign-in is not available right now.');
-      }
-      if (cfg.localMock || !cfg.clientId) {
-        setOauthProvider('google');
-        setStep('oauth-local');
-        return;
-      }
-      const idToken = await promptGoogleIdToken(cfg.clientId);
-      const result = await auth.oauthGoogle({ idToken });
-      await handleOAuthResult(result);
-    });
-  }
+  // Google's button calls back long after it was drawn, so read the latest handler.
+  const onGoogleToken = useRef<(idToken: string) => void>(() => undefined);
+  onGoogleToken.current = (idToken) =>
+    void run(async () => handleOAuthResult(await auth.oauthGoogle({ idToken })));
+
+  const { loadOAuthConfig } = auth;
+  useEffect(() => {
+    if (!open || step !== 'methods') return;
+    let alive = true;
+    void preloadApple().catch(() => undefined);
+    loadOAuthConfig()
+      .then(async ({ google }) => {
+        if (!alive || !googleHost.current) return;
+        if (!google.enabled || !google.clientId) {
+          setGoogle(google.localMock ? 'local' : 'off');
+          return;
+        }
+        await renderGoogleButton(googleHost.current, google.clientId, (t) =>
+          onGoogleToken.current(t),
+        );
+        if (alive) setGoogle('ready');
+      })
+      .catch(() => {
+        if (alive) setGoogle('off');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, step, loadOAuthConfig]);
 
   async function onApple() {
     await run(async () => {
-      const cfg = auth.oauthConfig?.apple;
-      if (!cfg?.enabled) {
-        throw new Error('Apple sign-in is not available right now.');
-      }
-      if (cfg.localMock || !cfg.clientId) {
+      const { apple } = await loadOAuthConfig();
+      if (apple.localMock) {
         setOauthProvider('apple');
         setStep('oauth-local');
         return;
       }
-      const apple = await promptAppleIdToken(cfg.clientId);
-      const result = await auth.oauthApple({
-        idToken: apple.idToken,
-        fullName: apple.fullName,
-        email: apple.email,
-      });
-      await handleOAuthResult(result);
+      if (!apple.enabled || !apple.serviceId) {
+        throw new Error('Apple sign-in is not available right now.');
+      }
+      const result = await promptAppleIdToken(
+        apple.serviceId,
+        `${API_BASE}/auth/oauth/apple/callback/passenger`,
+      );
+      if (result) await handleOAuthResult(await auth.oauthApple(result));
     });
   }
 
@@ -175,35 +203,66 @@ export function AuthModal({
     });
   }
 
+  async function signInWithEmail(withPassword: string) {
+    try {
+      await auth.login(email, withPassword);
+      finishAuthed();
+    } catch (err) {
+      const cid =
+        err instanceof ApiError && err.code === 'PHONE_NOT_VERIFIED'
+          ? err.body
+          : null;
+      if (typeof cid?.challengeId !== 'string') throw err;
+      if (typeof cid.phoneE164 === 'string' && cid.phoneE164.trim()) {
+        setPhone(cid.phoneE164.trim());
+      }
+      enterOtp({
+        challengeId: cid.challengeId,
+        debugCode: typeof cid.debugCode === 'string' ? cid.debugCode : null,
+        origin: 'email',
+        purpose: 'verify_phone',
+      });
+    }
+  }
+
   async function onEmailLogin(e: FormEvent) {
     e.preventDefault();
+    await run(() => signInWithEmail(password));
+  }
+
+  async function onForgot(e: FormEvent) {
+    e.preventDefault();
     await run(async () => {
-      try {
-        await auth.login(email, password);
-        finishAuthed();
-      } catch (err) {
-        if (err instanceof ApiError && err.code === 'PHONE_NOT_VERIFIED') {
-          const cid = err.body.challengeId;
-          if (typeof cid === 'string') {
-            if (
-              typeof err.body.phoneE164 === 'string' &&
-              err.body.phoneE164.trim()
-            ) {
-              setPhone(err.body.phoneE164.trim());
-            }
-            enterOtp({
-              challengeId: cid,
-              debugCode:
-                typeof err.body.debugCode === 'string' ? err.body.debugCode : null,
-              origin: 'email',
-              purpose: 'verify_phone',
-            });
-            return;
-          }
-        }
-        throw err;
+      const res = await auth.requestPasswordReset(email);
+      if (!res.challengeId) {
+        throw new Error(
+          'We could not send a reset code for this email. Check the address, or go back and continue with your phone.',
+        );
       }
+      setChallengeId(res.challengeId);
+      setDebugHint(res.debugCode ?? null);
+      setOtp('');
+      setPassword('');
+      setStep('reset');
     });
+  }
+
+  async function onResetPassword(e: FormEvent) {
+    e.preventDefault();
+    if (!challengeId) return;
+    await run(async () => {
+      await auth.confirmPasswordReset(challengeId, otp.trim(), password);
+      setStep('email');
+      await signInWithEmail(password);
+    });
+  }
+
+  /** The typed number in the server's form; stops with a clear message if it is not one. */
+  function typedPhone(): string {
+    const e164 = toE164(phone);
+    if (!e164) throw new Error(PHONE_HELP);
+    setPhone(e164);
+    return e164;
   }
 
   async function onRegister(e: FormEvent) {
@@ -212,7 +271,7 @@ export function AuthModal({
       const res = await auth.register({
         email,
         password,
-        phoneE164: phone,
+        phoneE164: typedPhone(),
         fullName: name || undefined,
       });
       enterOtp({
@@ -227,7 +286,7 @@ export function AuthModal({
   async function onPhone(e: FormEvent) {
     e.preventDefault();
     await run(async () => {
-      const res = await auth.sendPhoneOtp(phone, 'login');
+      const res = await auth.sendPhoneOtp(typedPhone(), 'login');
       if (!res.challengeId) {
         setError('Could not send a code. Check the number and try again.');
         return;
@@ -245,7 +304,7 @@ export function AuthModal({
     e.preventDefault();
     if (!linkToken) return;
     await run(async () => {
-      const res = await auth.linkOAuthPhone(linkToken, phone);
+      const res = await auth.linkOAuthPhone(linkToken, typedPhone());
       enterOtp({
         challengeId: res.challengeId,
         debugCode: res.debugCode ?? null,
@@ -328,6 +387,8 @@ export function AuthModal({
       ? 'Log in or sign up'
       : step === 'email'
         ? 'Continue with email'
+        : step === 'forgot' || step === 'reset'
+          ? 'Reset your password'
         : step === 'register'
           ? 'Create account'
           : step === 'phone'
@@ -380,15 +441,23 @@ export function AuthModal({
 
         {step === 'methods' && (
           <>
-            <button
-              className="auth-btn"
-              type="button"
-              disabled={busy}
-              onClick={() => void onGoogle()}
-            >
-              <GoogleMark />
-              Continue with Google
-            </button>
+            <div className="google-slot">
+              <div ref={googleHost} />
+              {google !== 'ready' && (
+                <button
+                  className="auth-btn"
+                  type="button"
+                  disabled={google !== 'local'}
+                  onClick={() => {
+                    setOauthProvider('google');
+                    setStep('oauth-local');
+                  }}
+                >
+                  <GoogleMark />
+                  {google === 'off' ? 'Google is unavailable right now' : 'Continue with Google'}
+                </button>
+              )}
+            </div>
             <button
               className="auth-btn"
               type="button"
@@ -401,11 +470,11 @@ export function AuthModal({
               Continue with Apple
             </button>
             <div style={{ height: 8 }} />
-            <button className="auth-btn" type="button" onClick={() => setStep('email')}>
+            <button className="auth-btn" type="button" onClick={() => goTo('email')}>
               <span className="ab-icon">@</span>
               Continue with email
             </button>
-            <button className="auth-btn" type="button" onClick={() => setStep('phone')}>
+            <button className="auth-btn" type="button" onClick={() => goTo('phone')}>
               <span className="ab-icon">
                 <PhoneMark />
               </span>
@@ -444,13 +513,74 @@ export function AuthModal({
               required
             />
             <button className="cta" disabled={busy} type="submit">
-              Sign in
+              {busy ? 'Signing in…' : 'Sign in'}
             </button>
-            <button className="linkish" type="button" onClick={() => setStep('register')}>
+            <button className="linkish" type="button" onClick={() => goTo('forgot')}>
+              Forgot password?
+            </button>
+            <button className="linkish" type="button" onClick={() => goTo('register')}>
               Need an account? Register
             </button>
-            <button className="linkish" type="button" onClick={() => setStep('methods')}>
+            <button className="linkish" type="button" onClick={() => goTo('methods')}>
               Back
+            </button>
+          </form>
+        )}
+
+        {step === 'forgot' && (
+          <form className="form-grid" onSubmit={onForgot}>
+            <p className="muted">
+              We&apos;ll text a code to the phone number on your account.
+            </p>
+            <input
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Email"
+              aria-label="Email"
+              type="email"
+              autoComplete="email"
+              required
+            />
+            <button className="cta" disabled={busy} type="submit">
+              Send code
+            </button>
+            <button className="linkish" type="button" onClick={() => goTo('email')}>
+              Back
+            </button>
+          </form>
+        )}
+
+        {step === 'reset' && (
+          <form className="form-grid" onSubmit={onResetPassword}>
+            <p className="muted">
+              Enter the code we texted you, then choose a new password.
+              {debugHint ? ` Test code: ${debugHint}` : ''}
+            </p>
+            <input
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="6-digit code"
+              aria-label="6-digit code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9]{6}"
+              required
+            />
+            <input
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="New password (8+ characters)"
+              aria-label="New password"
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              required
+            />
+            <button className="cta" disabled={busy} type="submit">
+              Save and sign in
+            </button>
+            <button className="linkish" type="button" onClick={() => goTo('forgot')}>
+              Send another code
             </button>
           </form>
         )}
@@ -474,7 +604,9 @@ export function AuthModal({
             <input
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="Phone +14165551234"
+              placeholder="Phone, e.g. 416 555 1234"
+              aria-label="Phone number"
+              type="tel"
               autoComplete="tel"
               required
             />
@@ -483,6 +615,7 @@ export function AuthModal({
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password (8+ characters)"
               type="password"
+              minLength={8}
               autoComplete="new-password"
               required
             />
@@ -500,7 +633,7 @@ export function AuthModal({
             <button className="cta" disabled={busy} type="submit">
               Create account
             </button>
-            <button className="linkish" type="button" onClick={() => setStep('email')}>
+            <button className="linkish" type="button" onClick={() => goTo('email')}>
               Back
             </button>
           </form>
@@ -512,14 +645,16 @@ export function AuthModal({
             <input
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="Phone +14165551234"
+              placeholder="Phone, e.g. 416 555 1234"
+              aria-label="Phone number"
+              type="tel"
               autoComplete="tel"
               required
             />
             <button className="cta" disabled={busy} type="submit">
               Send code
             </button>
-            <button className="linkish" type="button" onClick={() => setStep('methods')}>
+            <button className="linkish" type="button" onClick={() => goTo('methods')}>
               Back
             </button>
           </form>
@@ -549,7 +684,7 @@ export function AuthModal({
             <button className="cta" disabled={busy} type="submit">
               Continue
             </button>
-            <button className="linkish" type="button" onClick={() => setStep('methods')}>
+            <button className="linkish" type="button" onClick={() => goTo('methods')}>
               Back
             </button>
           </form>
@@ -561,14 +696,16 @@ export function AuthModal({
             <input
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="Phone +14165551234"
+              placeholder="Phone, e.g. 416 555 1234"
+              aria-label="Phone number"
+              type="tel"
               autoComplete="tel"
               required
             />
             <button className="cta" disabled={busy} type="submit">
               Send code
             </button>
-            <button className="linkish" type="button" onClick={() => setStep('methods')}>
+            <button className="linkish" type="button" onClick={() => goTo('methods')}>
               Back
             </button>
           </form>

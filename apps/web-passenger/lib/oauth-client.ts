@@ -1,103 +1,88 @@
 'use client';
 
-/** Load Google Identity Services and return an ID token via One Tap / button prompt. */
-export async function promptGoogleIdToken(clientId: string): Promise<string> {
+let onGoogleToken: (idToken: string) => void = () => undefined;
+let googleReadyFor: string | null = null;
+
+/**
+ * Draws Google's own sign-in button in `host`. Google only opens its window
+ * from a real click on that button, so ours cannot stand in for it.
+ */
+export async function renderGoogleButton(
+  host: HTMLElement,
+  clientId: string,
+  onToken: (idToken: string) => void,
+): Promise<void> {
   await loadScript('https://accounts.google.com/gsi/client', 'google-gsi');
   const google = (window as unknown as { google?: GoogleAccounts }).google;
-  if (!google?.accounts?.id) {
-    throw new Error('Google Identity Services failed to load');
-  }
-
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      fn();
-    };
-
+  if (!google?.accounts?.id) throw new Error('Google sign-in could not load.');
+  onGoogleToken = onToken;
+  if (googleReadyFor !== clientId) {
     google.accounts.id.initialize({
       client_id: clientId,
-      callback: (response) => {
-        if (response.credential) {
-          finish(() => resolve(response.credential!));
-        } else {
-          finish(() => reject(new Error('Google sign-in was cancelled')));
-        }
+      callback: (r) => {
+        if (r.credential) onGoogleToken(r.credential);
       },
-      auto_select: false,
-      cancel_on_tap_outside: true,
     });
-
-    google.accounts.id.prompt((notification) => {
-      if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-        // Fallback: render a temporary button and click it programmatically
-        const host = document.createElement('div');
-        host.style.position = 'fixed';
-        host.style.left = '-9999px';
-        document.body.appendChild(host);
-        google.accounts.id.renderButton(host, {
-          type: 'standard',
-          theme: 'outline',
-          size: 'large',
-          text: 'continue_with',
-        });
-        const btn = host.querySelector('div[role="button"]') as HTMLElement | null;
-        if (btn) {
-          btn.click();
-        } else {
-          finish(() =>
-            reject(
-              new Error(
-                'Google sign-in UI unavailable. Check the OAuth client ID and authorized origins.',
-              ),
-            ),
-          );
-        }
-        setTimeout(() => host.remove(), 5000);
-      }
-    });
-
-    setTimeout(() => {
-      finish(() => reject(new Error('Google sign-in timed out')));
-    }, 120_000);
+    googleReadyFor = clientId;
+  }
+  host.replaceChildren();
+  google.accounts.id.renderButton(host, {
+    type: 'standard',
+    theme: 'outline',
+    size: 'large',
+    text: 'continue_with',
+    logo_alignment: 'left',
+    width: Math.min(400, Math.floor(host.clientWidth)),
   });
 }
 
-/** Sign in with Apple JS SDK; returns identity token (+ optional name on first grant). */
-export async function promptAppleIdToken(clientId: string): Promise<{
-  idToken: string;
-  fullName?: string;
-  email?: string;
-}> {
-  await loadScript(
-    'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js',
-    'apple-auth',
-  );
+const APPLE_SDK =
+  'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js';
+
+/** Load Apple's script early: browsers block a window opened long after a click. */
+export function preloadApple(): Promise<void> {
+  return loadScript(APPLE_SDK, 'apple-auth');
+}
+
+/**
+ * Sign in with Apple in a popup. Returns null when the person closes it.
+ * `redirectURI` must be registered with Apple for `serviceId` even though the
+ * popup never goes there; its domain has to be this website's.
+ */
+export async function promptAppleIdToken(
+  serviceId: string,
+  redirectURI: string,
+): Promise<{ idToken: string; fullName?: string; email?: string } | null> {
+  await preloadApple();
   const AppleID = (window as unknown as { AppleID?: AppleIDGlobal }).AppleID;
-  if (!AppleID?.auth) {
-    throw new Error('Apple Sign In SDK failed to load');
-  }
+  if (!AppleID?.auth) throw new Error('Apple sign-in could not load.');
 
   AppleID.auth.init({
-    clientId,
+    clientId: serviceId,
     scope: 'name email',
-    redirectURI: window.location.origin,
+    redirectURI,
     usePopup: true,
   });
 
-  const res = await AppleID.auth.signIn();
+  let res: Awaited<ReturnType<typeof AppleID.auth.signIn>>;
+  try {
+    res = await AppleID.auth.signIn();
+  } catch (e) {
+    const code = (e as { error?: string } | null)?.error ?? '';
+    if (/closed|cancel/.test(code)) return null;
+    throw new Error(
+      code === 'popup_blocked_by_browser'
+        ? 'Your browser blocked the Apple window. Allow pop-ups for this site and try again.'
+        : 'Apple sign-in did not work. Please try again or use your phone number.',
+    );
+  }
   const idToken = res.authorization?.id_token;
-  if (!idToken) throw new Error('Apple sign-in was cancelled');
+  if (!idToken) throw new Error('Apple sign-in did not work. Please try again.');
 
-  const nameParts = [res.user?.name?.firstName, res.user?.name?.lastName].filter(
-    Boolean,
-  ) as string[];
-  return {
-    idToken,
-    fullName: nameParts.length ? nameParts.join(' ') : undefined,
-    email: res.user?.email,
-  };
+  const name = [res.user?.name?.firstName, res.user?.name?.lastName]
+    .filter(Boolean)
+    .join(' ');
+  return { idToken, fullName: name || undefined, email: res.user?.email };
 }
 
 function loadScript(src: string, id: string): Promise<void> {
@@ -110,7 +95,7 @@ function loadScript(src: string, id: string): Promise<void> {
       }
       existing.addEventListener('load', () => resolve());
       existing.addEventListener('error', () =>
-        reject(new Error(`Failed to load ${src}`)),
+        reject(new Error('Could not load the sign-in window. Please try again.')),
       );
       return;
     }
@@ -122,7 +107,10 @@ function loadScript(src: string, id: string): Promise<void> {
       script.dataset.loaded = '1';
       resolve();
     };
-    script.onerror = () => reject(new Error(`Failed to load ${src}`));
+    script.onerror = () => {
+      script.remove();
+      reject(new Error('Could not load the sign-in window. Check your internet and try again.'));
+    };
     document.head.appendChild(script);
   });
 }
@@ -133,16 +121,10 @@ type GoogleAccounts = {
       initialize: (cfg: {
         client_id: string;
         callback: (response: { credential?: string }) => void;
-        auto_select?: boolean;
-        cancel_on_tap_outside?: boolean;
       }) => void;
-      prompt: (cb?: (n: {
-        isNotDisplayed: () => boolean;
-        isSkippedMoment: () => boolean;
-      }) => void) => void;
       renderButton: (
         parent: HTMLElement,
-        options: Record<string, string>,
+        options: Record<string, string | number>,
       ) => void;
     };
   };

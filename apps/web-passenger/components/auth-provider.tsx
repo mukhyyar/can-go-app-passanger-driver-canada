@@ -6,15 +6,30 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
-import { api, clearTokens, readTokens, saveTokens } from '../lib/api';
+import {
+  ApiError,
+  AUTH_EXPIRED_EVENT,
+  TOKEN_KEY,
+  api,
+  clearTokens,
+  readTokens,
+  saveTokens,
+} from '../lib/api';
 import type { AuthUser, Tokens } from '../lib/types';
 
 export type OAuthConfig = {
   google: { enabled: boolean; clientId: string | null; localMock: boolean };
-  apple: { enabled: boolean; clientId: string | null; localMock: boolean };
+  apple: {
+    enabled: boolean;
+    clientId: string | null;
+    /** Apple's id for websites; `clientId` is the iPhone app's. */
+    serviceId?: string | null;
+    localMock: boolean;
+  };
 };
 
 export type OAuthResult =
@@ -35,7 +50,7 @@ type AuthContextValue = {
   ready: boolean;
   token: string | null;
   me: AuthUser | null;
-  oauthConfig: OAuthConfig | null;
+  loadOAuthConfig: () => Promise<OAuthConfig>;
   login: (email: string, password: string) => Promise<void>;
   register: (input: {
     email: string;
@@ -62,6 +77,14 @@ type AuthContextValue = {
     email?: string;
     fullName?: string;
   }) => Promise<OAuthResult>;
+  requestPasswordReset: (
+    email: string,
+  ) => Promise<{ challengeId?: string; debugCode?: string }>;
+  confirmPasswordReset: (
+    challengeId: string,
+    code: string,
+    newPassword: string,
+  ) => Promise<void>;
   linkOAuthPhone: (
     linkToken: string,
     phoneE164: string,
@@ -72,17 +95,32 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+/** This website is for passengers; the server refuses driver accounts here. */
+const ROLE = 'PASSENGER';
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [me, setMe] = useState<AuthUser | null>(null);
-  const [oauthConfig, setOauthConfig] = useState<OAuthConfig | null>(null);
+  const oauthConfig = useRef<OAuthConfig | null>(null);
+
+  const loadOAuthConfig = useCallback(async () => {
+    oauthConfig.current ??= await api<OAuthConfig>('/auth/oauth/config');
+    return oauthConfig.current;
+  }, []);
 
   const applyTokens = useCallback(async (tokens: Tokens) => {
-    saveTokens(tokens);
+    saveTokens({
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+    });
     setToken(tokens.accessToken);
-    const profile = await api<AuthUser>('/auth/me', { token: tokens.accessToken });
-    setMe(profile);
+    // Signed in already: a slow profile must not look like a failed sign-in.
+    setMe(
+      await api<AuthUser>('/auth/me', { token: tokens.accessToken }).catch(
+        () => null,
+      ),
+    );
   }, []);
 
   const applyOAuthResult = useCallback(
@@ -99,15 +137,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    api<OAuthConfig>('/auth/oauth/config')
-      .then(setOauthConfig)
-      .catch(() =>
-        setOauthConfig({
-          google: { enabled: false, clientId: null, localMock: false },
-          apple: { enabled: false, clientId: null, localMock: false },
-        }),
-      );
+    const signedOut = () => {
+      setToken(null);
+      setMe(null);
+    };
+    // Another tab signed out or in.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== TOKEN_KEY && e.key !== null) return;
+      const saved = readTokens();
+      if (!saved) signedOut();
+      else if (!e.oldValue) window.location.reload();
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, signedOut);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(AUTH_EXPIRED_EVENT, signedOut);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
 
+  useEffect(() => {
     const existing = readTokens();
     if (!existing) {
       setReady(true);
@@ -116,7 +165,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(existing.accessToken);
     api<AuthUser>('/auth/me', { token: existing.accessToken })
       .then(setMe)
-      .catch(() => {
+      .catch((e) => {
+        // Sign out only when the server says so, not when the network drops.
+        if (!(e instanceof ApiError) || (e.status !== 401 && e.status !== 404)) return;
         clearTokens();
         setToken(null);
         setMe(null);
@@ -129,18 +180,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ready,
       token,
       me,
-      oauthConfig,
+      loadOAuthConfig,
       login: async (email, password) => {
         const res = await api<Tokens>('/auth/login', {
           method: 'POST',
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ email: email.trim(), password, role: ROLE }),
         });
         await applyTokens(res);
       },
       register: async (input) => {
         return api('/auth/register', {
           method: 'POST',
-          body: JSON.stringify({ ...input, role: 'PASSENGER' }),
+          body: JSON.stringify({ ...input, role: ROLE }),
         });
       },
       sendPhoneOtp: (phoneE164, purpose = 'login') =>
@@ -151,23 +202,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       verifyOtp: async (challengeId, code) => {
         const res = await api<Tokens>('/auth/otp/verify', {
           method: 'POST',
-          body: JSON.stringify({ challengeId, code }),
+          body: JSON.stringify({ challengeId, code, role: ROLE }),
         });
         await applyTokens(res);
       },
       oauthGoogle: async (input) => {
         const res = await api<OAuthResult>('/auth/oauth/google', {
           method: 'POST',
-          body: JSON.stringify(input),
+          body: JSON.stringify({ ...input, role: ROLE }),
         });
         return applyOAuthResult(res);
       },
       oauthApple: async (input) => {
         const res = await api<OAuthResult>('/auth/oauth/apple', {
           method: 'POST',
-          body: JSON.stringify(input),
+          body: JSON.stringify({ ...input, role: ROLE }),
         });
         return applyOAuthResult(res);
+      },
+      requestPasswordReset: (email) =>
+        api('/auth/password-reset/request', {
+          method: 'POST',
+          body: JSON.stringify({ email: email.trim() }),
+        }),
+      confirmPasswordReset: async (challengeId, code, newPassword) => {
+        await api('/auth/password-reset/confirm', {
+          method: 'POST',
+          body: JSON.stringify({ challengeId, code, newPassword }),
+        });
       },
       linkOAuthPhone: (linkToken, phoneE164) =>
         api('/auth/oauth/link-phone', {
@@ -176,12 +238,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }),
       applyOAuthResult,
       logout: () => {
+        const saved = readTokens();
         clearTokens();
+        if (saved) {
+          void api('/auth/logout', {
+            method: 'POST',
+            token: saved.accessToken,
+            body: JSON.stringify({ refreshToken: saved.refreshToken ?? undefined }),
+          }).catch(() => undefined);
+        }
         setToken(null);
         setMe(null);
       },
     }),
-    [applyOAuthResult, applyTokens, me, oauthConfig, ready, token],
+    [applyOAuthResult, applyTokens, loadOAuthConfig, me, ready, token],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

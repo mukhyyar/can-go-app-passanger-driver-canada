@@ -21,7 +21,7 @@ const MORE = [
 ];
 
 export function SiteHeader({ onLogin }: { onLogin: () => void }) {
-  const { me, logout } = useAuth();
+  const { token, logout } = useAuth();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
@@ -71,7 +71,7 @@ export function SiteHeader({ onLogin }: { onLogin: () => void }) {
           </div>
           {open && (
             <div className="header-nav-mobile-actions">
-              {me ? (
+              {token ? (
                 <>
                   <Link href="/rides" onClick={() => setOpen(false)}>
                     My trips
@@ -112,7 +112,7 @@ export function SiteHeader({ onLogin }: { onLogin: () => void }) {
           <span className="header-chip">CAD$</span>
           <span className="header-chip">km</span>
           <span className="header-chip">EN</span>
-          {me ? (
+          {token ? (
             <>
               <Link href="/rides" className="header-trips">
                 My trips

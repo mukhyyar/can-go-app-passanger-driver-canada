@@ -9,6 +9,9 @@ import {
   type KeyboardEvent,
 } from 'react';
 
+import { ApiError } from '../lib/api';
+import { friendlyAuthError } from '../lib/auth-errors';
+
 export type OtpInputStatus = 'idle' | 'error' | 'success';
 
 const OTP_LENGTH = 6;
@@ -30,6 +33,9 @@ export function maskPhoneE164(phone?: string | null): string {
 export function friendlyOtpError(err: unknown): string {
   const message =
     err instanceof Error ? err.message.trim() : String(err).trim();
+  if (err instanceof ApiError && (err.status >= 500 || err.status === 429)) {
+    return friendlyAuthError(err);
+  }
   const raw = message.toLowerCase();
   if (
     raw.includes('network') ||
