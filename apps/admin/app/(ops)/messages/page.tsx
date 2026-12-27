@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ReplyBox } from '../../../components/reply-box';
+import { RideChatThread } from '../../../components/ride-chat-thread';
 import { useToast } from '../../../components/toast';
 import { Chip, when } from '../../../components/ui';
 import { api, hasPermission } from '../../../lib/api';
@@ -28,7 +29,7 @@ type ChatRow = {
   lastMessage: string;
   lastFromSupport: boolean;
 };
-/** Passenger ↔ driver chat of one ride; it opens on its own page. */
+/** Passenger ↔ driver chat of one ride. */
 type RideChat = {
   id: string;
   rideId: string;
@@ -70,7 +71,8 @@ function Inner() {
   const router = useRouter();
   const { me } = useAuth();
   const canReply = hasPermission(me?.permissions, 'chat.reply');
-  const userId = sp.get('user');
+  const rideId = sp.get('ride');
+  const userId = rideId ? null : sp.get('user');
   const role: Role = sp.get('role') === 'PASSENGER' ? 'PASSENGER' : 'DRIVER';
 
   const [filter, setFilter] = useState('all');
@@ -153,10 +155,10 @@ function Inner() {
     <div>
       <h1 className="page-title">Live Chat</h1>
       <p className="page-sub">
-        Support conversations with drivers and passengers, and the ride chats passengers and drivers
-        have with each other.
+        Open a conversation to read it{canReply ? ', or search for a person to write to them' : ''}. The
+        apps have no button to start a support chat yet, so support writes first.
       </p>
-      <div className={`live-chat ${current ? 'has-open' : ''}`}>
+      <div className={`live-chat ${current || rideId ? 'has-open' : ''}`}>
         <section className="panel live-chat-list" aria-label="Conversations">
           <input
             type="search"
@@ -204,8 +206,8 @@ function Inner() {
                 <button
                   key={ride.id}
                   type="button"
-                  className="live-chat-row"
-                  onClick={() => router.push(`/chat/${ride.rideId}`)}
+                  className={`live-chat-row ${rideId === ride.rideId ? 'active' : ''}`}
+                  onClick={() => router.replace(`/messages?ride=${ride.rideId}`)}
                 >
                   <span className="live-chat-row-top">
                     <strong>
@@ -242,26 +244,22 @@ function Inner() {
             )}
           </div>
         </section>
-        <section className="panel live-chat-thread" aria-label="Messages">
-          {userId ? (
-            <Thread
-              key={current}
-              userId={userId}
-              role={role}
-              canReply={canReply}
-              onBack={() => router.replace('/messages')}
-              onChanged={loadList}
-            />
-          ) : (
-            <div className="muted">
-              <p>{canReply ? 'Pick a person on the left to write to them.' : 'Choose a conversation.'}</p>
-              <p>
-                Support writes first: the person gets a notification on their phone and answers by
-                opening it. The apps do not have a button to start a chat yet.
-              </p>
-            </div>
-          )}
-        </section>
+        {(userId || rideId) && (
+          <section className="panel live-chat-thread" aria-label="Messages">
+            {rideId ? (
+              <RideChatThread key={rideId} rideId={rideId} onBack={() => router.replace('/messages')} />
+            ) : userId ? (
+              <Thread
+                key={current}
+                userId={userId}
+                role={role}
+                canReply={canReply}
+                onBack={() => router.replace('/messages')}
+                onChanged={loadList}
+              />
+            ) : null}
+          </section>
+        )}
       </div>
     </div>
   );
@@ -337,8 +335,8 @@ function Thread({
   if (!chat) {
     return (
       <>
-        <button type="button" className="btn ghost sm live-chat-back" onClick={onBack}>
-          Back
+        <button type="button" className="btn ghost sm" onClick={onBack}>
+          Close
         </button>
         <p className={err ? 'err' : 'muted'}>{err ?? 'Loading…'}</p>
       </>
@@ -352,8 +350,8 @@ function Thread({
   return (
     <>
       <div className="live-chat-head">
-        <button type="button" className="btn ghost sm live-chat-back" onClick={onBack}>
-          Back
+        <button type="button" className="btn ghost sm" onClick={onBack}>
+          Close
         </button>
         <div>
           <strong>{person.name}</strong>

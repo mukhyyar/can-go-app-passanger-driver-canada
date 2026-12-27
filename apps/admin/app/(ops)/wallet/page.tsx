@@ -7,7 +7,7 @@ import { useAuth } from '../../../lib/auth';
 import { useToast } from '../../../components/toast';
 import { Chip, money, statusTone, when } from '../../../components/ui';
 import { DataGrid } from '../../../components/data-grid';
-import { driverAccountColumn } from '../../../components/driver-account-column';
+import { driverAccountColumn, driverJoinedColumn } from '../../../components/driver-account-column';
 import type { GridColumn } from '../../../lib/grid';
 
 type DriverWalletSummaryRow = {
@@ -17,6 +17,7 @@ type DriverWalletSummaryRow = {
   email: string | null;
   phoneE164: string | null;
   account: string;
+  joinedAt: string;
   approvalStatus: string;
   isActivated: boolean;
   completedTrips: number;
@@ -192,6 +193,7 @@ export default function DriverWalletPage() {
       ),
     },
     driverAccountColumn,
+    driverJoinedColumn,
     { key: 'completedTrips', label: 'Trips', type: 'number', align: 'right' },
     {
       key: 'balance',

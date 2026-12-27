@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { api } from '../../../lib/api';
 import { Chip, money } from '../../../components/ui';
 import { DataGrid } from '../../../components/data-grid';
-import { driverAccountColumn } from '../../../components/driver-account-column';
+import { driverAccountColumn, driverJoinedColumn } from '../../../components/driver-account-column';
 import type { GridColumn } from '../../../lib/grid';
 
 type DriverEarningRow = {
@@ -15,6 +15,7 @@ type DriverEarningRow = {
   email: string | null;
   phoneE164: string | null;
   account: string;
+  joinedAt: string;
   n: number;
   grossFare: number;
   commission: number;
@@ -81,6 +82,7 @@ export default function DriverEarningsPage() {
       render: (r) => <span className="muted">{String(r.phoneE164 || r.email || '—')}</span>,
     },
     driverAccountColumn,
+    driverJoinedColumn,
     { key: 'n', label: 'Trips', type: 'number', align: 'right' },
     {
       key: 'grossFare',
@@ -155,7 +157,7 @@ export default function DriverEarningsPage() {
         <div>
           <h1 className="page-title">Driver earnings</h1>
           <p className="page-sub" style={{ marginBottom: 0 }}>
-            Every driver, including those without trips. Trips and fares follow the chosen period;
+            Every driver, newest first, including those without trips. Click a column name to sort. Trips and fares follow the chosen period;
             wallet amounts are always current. Test accounts are listed but not counted in the totals.
           </p>
         </div>

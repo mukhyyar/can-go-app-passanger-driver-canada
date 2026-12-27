@@ -37,70 +37,35 @@ const RANGES = [
   { key: 'all', label: 'All time' },
 ] as const;
 
-const METRIC_META: Array<{
-  key: keyof FinanceOverviewResponse['waterfall'];
-  label: string;
-  hint: string;
-}> = [
+type Metric = { key: keyof FinanceOverviewResponse['waterfall']; label: string; hint: string };
+
+const METRIC_GROUPS: Array<{ title: string; metrics: Metric[] }> = [
   {
-    key: 'grossBookingValue',
-    label: 'Gross Collected (GMV)',
-    hint: 'Captured charges incl. refunded',
+    title: 'Money collected',
+    metrics: [
+      { key: 'grossBookingValue', label: 'Gross Collected (GMV)', hint: 'Captured charges incl. refunded' },
+      { key: 'refunds', label: 'Refunds Issued', hint: 'Succeeded Stripe & cash refunds' },
+      { key: 'netCollected', label: 'Net Collected', hint: 'Gross collected minus refunds' },
+      { key: 'tax', label: 'Taxes Collected', hint: 'HST / GST across completed rides' },
+    ],
   },
   {
-    key: 'refunds',
-    label: 'Refunds Issued',
-    hint: 'Succeeded Stripe & cash refunds',
+    title: 'Completed rides',
+    metrics: [
+      { key: 'grossRideFares', label: 'Gross Ride Fares', hint: 'Completed trip fares before commission' },
+      { key: 'driverShare', label: 'Driver Share (Net)', hint: 'Net driver profit after commission + tips' },
+      { key: 'driverCommission', label: 'Driver Commission', hint: 'Commission deducted from drivers' },
+      { key: 'passengerMarketplaceFee', label: 'Passenger Marketplace Fee', hint: 'Platform service fee paid by riders' },
+    ],
   },
   {
-    key: 'netCollected',
-    label: 'Net Collected',
-    hint: 'Gross collected minus refunds',
-  },
-  {
-    key: 'grossRideFares',
-    label: 'Gross Ride Fares',
-    hint: 'Completed trip fares before commission',
-  },
-  {
-    key: 'driverShare',
-    label: 'Driver Share (Net)',
-    hint: 'Net driver profit after commission + tips',
-  },
-  {
-    key: 'passengerMarketplaceFee',
-    label: 'Passenger Marketplace Fee',
-    hint: 'Platform service fee paid by riders',
-  },
-  {
-    key: 'driverCommission',
-    label: 'Driver Commission',
-    hint: 'Commission deducted from drivers',
-  },
-  {
-    key: 'discounts',
-    label: 'Discounts Absorbed',
-    hint: 'Return-trip & enquiry discounts',
-  },
-  {
-    key: 'canRideGrossRevenue',
-    label: 'CAN-RIDE Gross Revenue',
-    hint: 'Fees + commission − discounts',
-  },
-  {
-    key: 'gatewayFee',
-    label: 'Stripe Gateway Fee',
-    hint: 'Recorded Stripe processing fees',
-  },
-  {
-    key: 'tax',
-    label: 'Taxes Collected',
-    hint: 'HST / GST across completed rides',
-  },
-  {
-    key: 'netRevenue',
-    label: 'CAN-RIDE Net Revenue',
-    hint: 'Gross revenue − gateway fees − refunds',
+    title: 'CAN-RIDE revenue',
+    metrics: [
+      { key: 'discounts', label: 'Discounts Absorbed', hint: 'Return-trip & enquiry discounts' },
+      { key: 'canRideGrossRevenue', label: 'CAN-RIDE Gross Revenue', hint: 'Fees + commission − discounts' },
+      { key: 'gatewayFee', label: 'Stripe Gateway Fee', hint: 'Recorded Stripe processing fees' },
+      { key: 'netRevenue', label: 'CAN-RIDE Net Revenue', hint: 'Gross revenue − gateway fees − refunds' },
+    ],
   },
 ];
 
@@ -125,7 +90,7 @@ export default function FinancePage() {
 
   return (
     <div>
-      <div className="table-toolbar">
+      <div className="table-toolbar" style={{ marginBottom: 20 }}>
         <div>
           <h1 className="page-title">Finance overview</h1>
           <p className="page-sub" style={{ marginBottom: 0 }}>
@@ -152,17 +117,22 @@ export default function FinancePage() {
 
       {err && <p className="err">{err}</p>}
 
-      <div className="kpis" style={{ marginBottom: 14 }}>
-        {METRIC_META.map((m) => (
-          <div className="kpi" key={m.key}>
-            <div className="label">{m.label}</div>
-            <div className="value">{data ? money(data.waterfall[m.key] ?? 0, 'CAD') : '—'}</div>
-            <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
-              {m.hint}
-            </div>
+      {METRIC_GROUPS.map((g) => (
+        <section className="band" key={g.title}>
+          <h2>{g.title}</h2>
+          <div className="kpis four">
+            {g.metrics.map((m) => (
+              <div className="kpi" key={m.key}>
+                <div className="label">{m.label}</div>
+                <div className="value">{data ? money(data.waterfall[m.key] ?? 0, 'CAD') : '—'}</div>
+                <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                  {m.hint}
+                </div>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        </section>
+      ))}
 
       <div className="grid-2" style={{ gap: 12 }}>
         <div className="panel">

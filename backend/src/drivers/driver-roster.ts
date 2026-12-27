@@ -9,6 +9,7 @@ export const DRIVER_IDENTITY = {
   id: true,
   userId: true,
   fullName: true,
+  createdAt: true,
   user: {
     select: {
       email: true,
@@ -30,6 +31,11 @@ type Named = {
     passengerProfile?: { fullName: string } | null;
   } | null;
 };
+
+/** Newest first, so a driver who just signed up is on the first page. */
+export const DRIVER_ORDER = {
+  createdAt: 'desc',
+} satisfies Prisma.DriverProfileOrderByWithRelationInput;
 
 /**
  * Name to show for a driver. Phone and Apple sign-ups have no name until the

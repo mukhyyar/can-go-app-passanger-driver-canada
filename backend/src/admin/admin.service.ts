@@ -52,6 +52,7 @@ import {
 import { DriverWalletService } from '../wallet/driver-wallet.service';
 import {
   DRIVER_IDENTITY,
+  DRIVER_ORDER,
   driverAccount,
   driverName,
 } from '../drivers/driver-roster';
@@ -3749,6 +3750,7 @@ export class AdminOpsService {
       range === 'all' ? undefined : { gte: start, lte: end };
     const drivers = await this.prisma.driverProfile.findMany({
       select: DRIVER_IDENTITY,
+      orderBy: DRIVER_ORDER,
     });
     const testIds = drivers
       .filter((d) => d.user?.isTestAccount)
@@ -3820,6 +3822,7 @@ export class AdminOpsService {
           email: profile.user?.email ?? null,
           phoneE164: profile.user?.phoneE164 ?? null,
           account: driverAccount(profile),
+          joinedAt: profile.createdAt,
         };
         const stats = byDriver.get(d.id) ?? {
           grossFare: 0,
@@ -3876,14 +3879,6 @@ export class AdminOpsService {
           walletVariance: 0,
         };
       }),
-    );
-
-    items.sort(
-      (a, b) =>
-        b.netEarning - a.netEarning ||
-        b.n - a.n ||
-        Number(b.walletBalance) - Number(a.walletBalance) ||
-        a.fullName.localeCompare(b.fullName),
     );
 
     const isTest = new Set(testIds);

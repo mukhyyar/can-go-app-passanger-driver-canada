@@ -282,9 +282,13 @@ describe('AdminOpsService Finance Suite', () => {
     const res = await svc.earnings('7d');
 
     expect(res.items.map((i) => [i.id, i.n, i.walletBalance])).toEqual([
-      ['paid', 0, '50.00'],
       ['new', 0, '0.00'],
+      ['paid', 0, '50.00'],
     ]);
+    // Newest first: a new driver must not end up behind everyone with money.
+    expect(prisma.driverProfile.findMany.mock.calls[0][0].orderBy).toEqual({
+      createdAt: 'desc',
+    });
     expect(wallet.computeBalances).toHaveBeenCalledTimes(1);
     expect(prisma.driverProfile.findMany.mock.calls[0][0].where).toBeUndefined();
   });

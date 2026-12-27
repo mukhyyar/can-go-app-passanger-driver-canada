@@ -38,6 +38,7 @@ import {
 } from './money.util';
 import {
   DRIVER_IDENTITY,
+  DRIVER_ORDER,
   type DriverAccount,
   driverAccount,
   driverName,
@@ -1601,7 +1602,7 @@ export class DriverWalletService {
 
     const [drivers, completedGroups, holdGroups] = await Promise.all([
       this.prisma.driverProfile.findMany({
-        orderBy: { createdAt: 'desc' },
+        orderBy: DRIVER_ORDER,
         select: {
           ...DRIVER_IDENTITY,
           approvalStatus: true,
@@ -1653,6 +1654,7 @@ export class DriverWalletService {
       userId: string;
       fullName: string;
       account: DriverAccount;
+      joinedAt: Date;
       email: string | null;
       phoneE164: string | null;
       approvalStatus: DriverApprovalStatus;
@@ -1668,7 +1670,6 @@ export class DriverWalletService {
       lifetimePaidOut: string;
       nextAvailableAt: string | null;
       _sortBalance: number;
-      _sortEarned: number;
     }> = [];
 
     const chunkSize = 15;
@@ -1683,6 +1684,7 @@ export class DriverWalletService {
             userId: dr.userId,
             fullName: driverName(dr),
             account: driverAccount(dr),
+            joinedAt: dr.createdAt,
             email: dr.user?.email ?? null,
             phoneE164: dr.user?.phoneE164 ?? null,
             approvalStatus: dr.approvalStatus,
@@ -1698,20 +1700,11 @@ export class DriverWalletService {
             lifetimePaidOut: moneyToString(balances.lifetimePaidOut, currency),
             nextAvailableAt: balances.nextAvailableAt?.toISOString() ?? null,
             _sortBalance: Number(totalBal.toFixed(2)),
-            _sortEarned: Number(balances.lifetimeEarned.toFixed(2)),
           };
         }),
       );
       items.push(...batch);
     }
-
-    items.sort(
-      (a, b) =>
-        b._sortBalance - a._sortBalance ||
-        b._sortEarned - a._sortEarned ||
-        b.completedTrips - a.completedTrips ||
-        (a.fullName || '').localeCompare(b.fullName || ''),
-    );
 
     let totalBalance = moneyZero();
     let totalAvailable = moneyZero();
@@ -1725,7 +1718,7 @@ export class DriverWalletService {
       drivers.filter((dr) => dr.user?.isTestAccount).map((dr) => dr.id),
     );
 
-    const cleanItems = items.map(({ _sortBalance, _sortEarned, ...row }) => {
+    const cleanItems = items.map(({ _sortBalance, ...row }) => {
       if (testIds.has(row.driverId)) return row;
       if (_sortBalance > 0) driversWithBalance += 1;
       totalBalance = totalBalance.plus(d(row.balance));
