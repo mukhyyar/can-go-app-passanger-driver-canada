@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { AppPhoneMock, type AppMockMode } from './app-phone-mock';
+import { AppQrCodes } from './app-qr-codes';
 import { AppStoreBadges } from './app-store-badges';
 
 const APP_COPY: Record<
@@ -67,6 +68,7 @@ export function AppDownloadSection({
           <div className="app-actions" style={{ marginBottom: 0 }}>
             <AppStoreBadges app="driver" />
           </div>
+          <AppQrCodes app="driver" />
         </div>
       </section>
     );
@@ -143,6 +145,11 @@ export function AppDownloadSection({
             </Link>
           </div>
         </div>
+      </div>
+
+      <div className="app-qr-panel">
+        <h3>Scan to download</h3>
+        <AppQrCodes />
       </div>
     </div>
   );

@@ -2684,6 +2684,99 @@ button {
   color: rgba(255, 255, 255, 0.65);
 }
 
+/* App download QR codes */
+.app-qr-panel {
+  position: relative;
+  z-index: 1;
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.app-qr-panel h3 {
+  margin: 0;
+  color: #fff;
+  font-size: 18px;
+  text-align: center;
+}
+
+.app-qr-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.driver-showcase .app-qr-grid {
+  flex-wrap: nowrap;
+  gap: 12px;
+  justify-content: flex-start;
+}
+
+.driver-showcase .app-qr-grid li {
+  flex: 0 1 172px;
+  min-width: 0;
+}
+
+.app-qr-grid li {
+  width: 172px;
+}
+
+.app-qr-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  max-width: 172px;
+  height: 100%;
+  padding: 16px 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  text-align: center;
+  text-decoration: none;
+}
+
+a.app-qr-card:hover {
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.app-qr-card strong {
+  font-size: 15px;
+}
+
+.app-qr-card span {
+  font-size: 13px;
+}
+
+.app-qr-card em {
+  font-size: 12px;
+  font-style: normal;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.app-qr-code {
+  width: 100%;
+  max-width: 132px;
+  height: auto;
+  aspect-ratio: 1;
+  margin-bottom: 8px;
+  border-radius: 10px;
+}
+
+div.app-qr-code {
+  display: grid;
+  place-items: center;
+  border: 1px dashed rgba(255, 255, 255, 0.35);
+  font-size: 14px;
+  font-weight: 700;
+}
+
 .download-btn {
   display: inline-flex;
   align-items: center;
@@ -3409,6 +3502,16 @@ button {
   }
   .driver-showcase {
     padding: 24px 18px;
+  }
+  .driver-showcase .app-qr-grid {
+    justify-content: center;
+  }
+  .app-qr-grid {
+    gap: 12px;
+  }
+  .app-qr-grid li {
+    width: calc(50% - 6px);
+    max-width: 172px;
   }
   .class-row,
   .stats-row,

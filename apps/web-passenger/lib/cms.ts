@@ -38,7 +38,7 @@ export const DEFAULT_APP_STORE_LINKS: AppStoreLinks = {
   },
   driver: {
     playStore: 'https://play.google.com/store/apps/details?id=com.canride.driver',
-    appStore: null,
+    appStore: 'https://apps.apple.com/us/app/can-ride-driver/id6826774293',
   },
 };
 

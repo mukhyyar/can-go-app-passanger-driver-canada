@@ -7,7 +7,8 @@ import {
   type AppStoreLinks,
 } from '../lib/cms';
 
-export function AppStoreBadges({ app }: { app: 'passenger' | 'driver' }) {
+/** Store links from the API, starting with the built-in ones. */
+export function useAppStoreLinks(): AppStoreLinks {
   const [links, setLinks] = useState<AppStoreLinks>(DEFAULT_APP_STORE_LINKS);
 
   useEffect(() => {
@@ -24,7 +25,11 @@ export function AppStoreBadges({ app }: { app: 'passenger' | 'driver' }) {
     };
   }, []);
 
-  const store = links[app];
+  return links;
+}
+
+export function AppStoreBadges({ app }: { app: 'passenger' | 'driver' }) {
+  const store = useAppStoreLinks()[app];
   const appName = app === 'driver' ? 'CAN-RIDE Driver' : 'CAN-RIDE';
 
   return (
