@@ -759,6 +759,16 @@ table.data tbody tr:nth-child(even):hover td { background: var(--brand-soft); }
 .dg-facet-chip:hover { border-color: var(--brand); color: var(--brand); }
 .dg-facet-chip.on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
 
+.report-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.report-filters label { font-size: 12px; font-weight: 700; color: var(--muted); }
+.report-filters .field { display: block; width: auto; min-width: 140px; margin: 4px 0 0; }
+.report-actions .btn, .report-actions .dg-pop input { width: auto; }
+@media (max-width: 820px) {
+  .report-actions .dg-pop { right: auto; left: 0; }
+}
+.report-table { transition: opacity 0.15s; }
+.report-table[aria-busy="true"] { opacity: 0.55; }
+.report-table a { color: inherit; font-weight: 700; }
 .dg-wrap { position: relative; padding: 0 !important; overflow: auto; }
 .dg-table { min-width: 100%; }
 .dg-th {

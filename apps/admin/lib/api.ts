@@ -222,6 +222,27 @@ export async function apiBlobUrl(
   return URL.createObjectURL(blob);
 }
 
+/** Authenticated GET saved as a file, byte for byte. */
+export async function apiDownload(path: string, filename: string): Promise<void> {
+  const res = await authorizedFetch(path, (token) => {
+    const headers = new Headers({ Accept: '*/*' });
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    return { headers };
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { message?: string | string[] } | null;
+    throw new Error([data?.message ?? `HTTP ${res.status}`].flat().join(', '));
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 /** Multipart upload — sets Bearer auth but does not force JSON Content-Type. */
 export async function apiForm<T = unknown>(
   path: string,

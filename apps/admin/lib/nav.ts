@@ -157,7 +157,6 @@ export const NAV: NavGroup[] = [
           { href: '/reports?kind=finance', label: 'Financial', permission: 'reports.export' },
           { href: '/reports?kind=drivers', label: 'Drivers', permission: 'reports.export' },
           { href: '/reports?kind=users', label: 'Users', permission: 'reports.export' },
-          { href: '/reports', label: 'Custom Export', permission: 'reports.export' },
         ],
       },
     ],

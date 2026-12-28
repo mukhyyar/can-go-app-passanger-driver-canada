@@ -13,6 +13,7 @@ import { CaseActionsController } from './case-actions.controller';
 import { AdminNoticesService } from './notices.service';
 import { AdminNoticesController } from './notices.controller';
 import { AdminRbacService } from './rbac.service';
+import { ReportsService } from './reports.service';
 import { AdminTeamController } from './team.controller';
 import { AdminTeamService } from './team.service';
 import { AdminOpsController } from './admin.controller';
@@ -44,6 +45,7 @@ import { AdminAnalyticsController } from './analytics.controller';
     AdminTeamService,
     AdminNoticesService,
     AdminAnalyticsService,
+    ReportsService,
   ],
   exports: [AdminOpsService, AdminRbacService, AdminAnalyticsService],
 })

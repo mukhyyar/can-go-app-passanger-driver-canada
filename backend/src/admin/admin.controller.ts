@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import {
   Body,
   Controller,
@@ -27,6 +28,7 @@ import {
 } from '../auth/decorators/current-user.decorator';
 import { AdminOpsService } from './admin.service';
 import { AdminRbacService } from './rbac.service';
+import { ReportsService, type ReportQuery } from './reports.service';
 import { MoneyRedactionInterceptor } from './money-redaction';
 import { TemporaryAccessService } from '../auth/temporary-access.service';
 import { DriverWalletService } from '../wallet/driver-wallet.service';
@@ -68,6 +70,7 @@ export class AdminOpsController {
     private readonly ops: AdminOpsService,
     private readonly rbac: AdminRbacService,
     private readonly wallet: DriverWalletService,
+    private readonly reports: ReportsService,
     @Optional()
     private readonly cancellationPolicyService?: CancellationPolicyService,
     @Optional()
@@ -1103,18 +1106,21 @@ export class AdminOpsController {
   @Get('reports/schema')
   @RequirePermission('reports.export')
   reportSchema() {
-    return this.ops.getReportSchema();
+    return this.reports.schema();
+  }
+
+  @Get('reports/:kind/rows')
+  @RequirePermission('reports.export')
+  reportRows(@Param('kind') kind: string, @Query() query: ReportQuery) {
+    return this.reports.page(kind, query);
   }
 
   @Get('reports/:kind')
   @RequirePermission('reports.export')
-  @Header('Content-Type', 'text/csv')
-  report(
-    @Param('kind') kind: string,
-    @Query('fields') fields?: string,
-    @Query('from') from?: string,
-    @Query('to') to?: string,
-  ) {
-    return this.ops.csvReport(kind, { fields, from, to });
+  async report(@Param('kind') kind: string, @Query() query: ReportQuery) {
+    const csv = await this.reports.csv(kind, query);
+    return new StreamableFile(Readable.from(csv, { objectMode: false }), {
+      type: 'text/csv; charset=utf-8',
+    });
   }
 }
