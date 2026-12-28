@@ -8,6 +8,7 @@
     "start": "next start -p 3002"
   },
   "dependencies": {
+    "@stripe/stripe-js": "^10.5.1",
     "next": "^15.5.2",
     "qrcode.react": "^4.2.0",
     "react": "^19.1.1",

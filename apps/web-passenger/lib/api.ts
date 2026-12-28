@@ -3,6 +3,12 @@ import type { Tokens } from './types';
 export const API_BASE =
   process.env.NEXT_PUBLIC_CANGO_API_BASE ?? 'http://127.0.0.1:4000/api';
 
+/** Photo addresses from the API are paths on it, unless they are already complete. */
+export function mediaUrl(url?: string | null): string | null {
+  if (!url) return null;
+  return url.startsWith('/') ? `${API_BASE}${url}` : url;
+}
+
 export const TOKEN_KEY = 'cango_web_tokens';
 
 export class ApiError extends Error {

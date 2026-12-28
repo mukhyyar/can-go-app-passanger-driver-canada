@@ -40,7 +40,10 @@ export type OfferPresentation = {
   vehicleClass?: string;
   passengers?: number;
   baggage?: number;
+  color?: string | null;
+  plate?: string | null;
   imageUrl?: string | null;
+  images?: Array<{ id: string; url: string }>;
   amenities?: Array<{ key: string; label: string }>;
   languages?: string[];
   carrierId?: string;
@@ -48,9 +51,13 @@ export type OfferPresentation = {
   rating?: {
     overall?: number;
     count?: number;
+    communication?: number;
+    driver?: number;
+    vehicle?: number;
     completedRides?: number;
     yearsWithPlatform?: number;
   };
+  reviews?: Array<{ stars: number; text: string; createdAt: string }>;
   priceBreakdown?: {
     ridePrice?: number;
     outboundPrice?: number;
@@ -99,6 +106,8 @@ export type RideOffer = {
   presentation?: OfferPresentation;
 };
 
+export type OfferDetail = { presentation: OfferPresentation };
+
 export type Ride = {
   id: string;
   status: string;
@@ -133,6 +142,7 @@ export type Ride = {
   shortId?: string;
   offers?: RideOffer[];
   selectedOfferId?: string | null;
+  selectedOffer?: RideOffer | null;
   startPin?: string | null;
   priceSnapshot?: {
     distanceKm?: number;
@@ -162,6 +172,19 @@ export function friendlyRideStatus(status?: string): string {
       return 'Payment pending';
     case 'BOOKED':
       return 'Booked';
+    case 'DRIVER_EN_ROUTE':
+      return 'Your driver is on the way';
+    case 'DRIVER_ARRIVED':
+      return 'Your driver has arrived';
+    case 'TRIP_STARTED':
+    case 'IN_PROGRESS':
+      return 'Trip in progress';
+    case 'EXPIRED':
+      return 'Expired';
+    case 'NO_SHOW':
+      return 'No show';
+    case 'PAYMENT_FAILED':
+      return 'Payment failed';
     case 'COMPLETED':
       return 'Completed';
     default:

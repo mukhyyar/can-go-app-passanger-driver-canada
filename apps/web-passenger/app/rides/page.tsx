@@ -82,7 +82,7 @@ export default function RidesPage() {
         )}
 
         {token && (
-          <div style={{ display: 'flex', gap: 8, margin: '16px 0' }}>
+          <div className="trip-tabs">
             <button
               type="button"
               className={tab === 'upcoming' ? 'cta' : 'linkish'}
