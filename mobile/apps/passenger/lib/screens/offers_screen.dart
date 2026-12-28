@@ -7,6 +7,7 @@ import 'package:gt_mock/gt_mock.dart';
 import 'package:gt_ui/gt_ui.dart';
 import 'package:passenger/state/app_state.dart';
 import 'package:passenger/utils/error_utils.dart';
+import 'package:passenger/utils/discount_label.dart';
 import 'package:provider/provider.dart';
 
 enum _OfferSort {
@@ -605,7 +606,7 @@ class _OffersScreenState extends State<OffersScreen> {
                       ),
                       Text(
                         formatMoney(
-                          offer.priceBreakdown!.originalTotal,
+                          offer.priceBreakdown!.fullOriginalTotal,
                           offer.currency,
                         ),
                         style: const TextStyle(
@@ -628,17 +629,7 @@ class _OffersScreenState extends State<OffersScreen> {
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
-                      () {
-                        final pb = offer.priceBreakdown!;
-                        if (pb.returnDiscountAmount > 0 &&
-                            pb.enquiryDiscountAmount > 0) {
-                          return '15% Return + 5% Enquiry Discount (-${formatMoney(pb.discount, offer.currency)})';
-                        }
-                        if (pb.enquiryDiscountAmount > 0) {
-                          return '5% Enquiry Discount (-${formatMoney(pb.enquiryDiscountAmount, offer.currency)})';
-                        }
-                        return '15% Return Ride Discount (-${formatMoney(pb.discount, offer.currency)})';
-                      }(),
+                      discountLabel(offer.priceBreakdown!, offer.currency),
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,

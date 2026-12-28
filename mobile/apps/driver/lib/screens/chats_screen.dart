@@ -46,6 +46,31 @@ class _ChatsScreenState extends State<ChatsScreen> {
               ),
             ),
             const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Material(
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: GtColors.border),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: GtColors.soft,
+                    foregroundColor: GtColors.brand,
+                    child: Icon(Icons.support_agent),
+                  ),
+                  title: const Text(
+                    'Chat with support',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text('Message the CAN-RIDE team'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/chat/${AppState.supportChatId}'),
+                ),
+              ),
+            ),
             Expanded(
               child: RefreshIndicator(
                 color: GtColors.brand,

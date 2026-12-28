@@ -1,6 +1,7 @@
 import {
   doubleForRoundTrip,
   guidanceForVehicle,
+  limitsByVehicleClass,
   PricingService,
 } from './pricing.service';
 
@@ -90,6 +91,20 @@ describe('rates per vehicle category', () => {
     expect(() =>
       pricing.freezeBid(guidanceForVehicle(quote, 'economy'), 300),
     ).toThrow('Bid above maximum');
+  });
+
+  it('lists the limits and commission of every vehicle, old names included', async () => {
+    const quote = await pricing.quoteRide(trip());
+    const limits = limitsByVehicleClass(quote)!;
+    const van = guidanceForVehicle(quote, 'van');
+    expect(limits.van).toEqual({
+      guidanceAmount: van.guidanceAmount,
+      minBid: van.minBid,
+      maxBid: van.maxBid,
+      platformCommissionPct: van.platformCommissionPct,
+    });
+    expect(limits.minivan).toEqual(limits.van);
+    expect(limits.sedan).toEqual(limits.economy);
   });
 
   it('uses the "from" price in the apps as the minimum fare', async () => {

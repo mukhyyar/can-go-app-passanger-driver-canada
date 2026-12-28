@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:gt_ui/gt_ui.dart';
 import 'package:passenger/state/app_state.dart';
 import 'package:provider/provider.dart';
@@ -187,6 +188,15 @@ class _SupportScreenState extends State<SupportScreen> {
                       const SnackBar(content: Text('Email support@can-rides.ca')),
                     );
                   },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.support_agent, color: GtColors.orange),
+                  title: const Text('Chat with support'),
+                  subtitle: const Text('Message the CAN-RIDE team'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () =>
+                      context.push('/ride/${AppState.supportChatId}/chat'),
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,

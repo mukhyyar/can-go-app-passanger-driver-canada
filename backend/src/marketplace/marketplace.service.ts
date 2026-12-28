@@ -46,6 +46,7 @@ import {
   round2,
   doubleForRoundTrip,
   guidanceForVehicle,
+  limitsByVehicleClass,
   type PriceSnapshot,
 } from './pricing.service';
 import type {
@@ -151,6 +152,18 @@ export class MarketplaceService {
   }
 
   // ---------- Passenger rides ----------
+
+  /** Whether a code would be accepted at booking. Does not count as a use. */
+  async checkPromo(code: string) {
+    const promo = await this.promos.validate(code, 'CAD');
+    if (!promo) throw new BadRequestException('Enter a promo code');
+    return {
+      code: promo.code,
+      percentOff: promo.percentOff != null ? Number(promo.percentOff) : null,
+      amountOff: promo.amountOff != null ? Number(promo.amountOff) : null,
+      currency: promo.currency,
+    };
+  }
 
   async createRide(
     userId: string,
@@ -5303,6 +5316,11 @@ export class MarketplaceService {
               Boolean(ride.returnAt) ??
               false,
             legs: snap.legs ?? (ride.isRoundTrip || ride.returnAt ? 2 : 1),
+            ...(opts?.driverVehicleClass && {
+              byVehicleClass: limitsByVehicleClass(
+                ride.priceSnapshot as PriceSnapshot,
+              ),
+            }),
           }
         : null,
       selectedOfferId: ride.selectedOfferId,

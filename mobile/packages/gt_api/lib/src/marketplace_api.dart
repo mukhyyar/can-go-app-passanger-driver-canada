@@ -43,6 +43,10 @@ class MarketplaceApi {
     );
   }
 
+  /// Terms of a promo code; throws with the reason when it cannot be used.
+  Future<Map<String, dynamic>> checkPromo(String code) =>
+      client.post('/promos/check', body: {'code': code});
+
   Future<Map<String, dynamic>> createRide({
     required String serviceType,
     required String fromLabel,

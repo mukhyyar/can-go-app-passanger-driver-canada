@@ -5,6 +5,7 @@ import 'package:gt_mock/gt_mock.dart';
 import 'package:gt_ui/gt_ui.dart';
 import 'package:passenger/state/app_state.dart';
 import 'package:passenger/utils/error_utils.dart';
+import 'package:passenger/utils/discount_label.dart';
 import 'package:provider/provider.dart';
 
 class OfferDetailScreen extends StatefulWidget {
@@ -784,7 +785,7 @@ class _OfferDetailScreenState extends State<OfferDetailScreen> {
                                     breakdown.discount > 0)
                                   Text(
                                     formatMoney(
-                                      breakdown.originalTotal,
+                                      breakdown.fullOriginalTotal,
                                       offer.currency,
                                     ),
                                     style: const TextStyle(
@@ -843,16 +844,11 @@ class _OfferDetailScreenState extends State<OfferDetailScreen> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            () {
-                              if (breakdown.returnDiscountAmount > 0 &&
-                                  breakdown.enquiryDiscountAmount > 0) {
-                                return '15% Return + 5% Enquiry Discount applied (-${formatMoney(breakdown.discount, offer.currency)})';
-                              }
-                              if (breakdown.enquiryDiscountAmount > 0) {
-                                return '5% Enquiry Discount applied (-${formatMoney(breakdown.enquiryDiscountAmount, offer.currency)})';
-                              }
-                              return '15% Return Ride Discount applied (-${formatMoney(breakdown.discount, offer.currency)})';
-                            }(),
+                            discountLabel(
+                              breakdown,
+                              offer.currency,
+                              applied: true,
+                            ),
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -901,7 +897,7 @@ class _OfferDetailScreenState extends State<OfferDetailScreen> {
                         if (breakdown != null && breakdown.discount > 0) ...[
                           _breakRow(
                             'Original fare',
-                            breakdown.originalTotal,
+                            breakdown.fullOriginalTotal,
                             offer.currency,
                           ),
                           if (breakdown.returnDiscountAmount > 0)
@@ -918,7 +914,14 @@ class _OfferDetailScreenState extends State<OfferDetailScreen> {
                               offer.currency,
                               isDiscount: true,
                             ),
-                          if (breakdown.returnDiscountAmount <= 0 &&
+                          if (breakdown.promotion > 0)
+                            _breakRow(
+                              'Promo code',
+                              -breakdown.promotion,
+                              offer.currency,
+                              isDiscount: true,
+                            )
+                          else if (breakdown.returnDiscountAmount <= 0 &&
                               breakdown.enquiryDiscountAmount <= 0)
                             _breakRow(
                               'Ride discount',

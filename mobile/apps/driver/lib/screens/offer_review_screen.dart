@@ -33,8 +33,14 @@ class _OfferReviewScreenState extends State<OfferReviewScreen> {
 
   double get _offeredFare => widget.draft.totalPrice;
 
-  double get _platformFee =>
-      ((_offeredFare * 0.20) * 100).roundToDouble() / 100.0;
+  /// Limits and commission of the vehicle this bid is made with.
+  PricingGuidance? get _pricing =>
+      widget.request.pricing?.forVehicleClass(widget.vehicle?.vehicleClass);
+
+  double get _commissionPct =>
+      _pricing?.platformCommissionPct ?? kDefaultCommissionPct;
+
+  double get _platformFee => commissionOn(_offeredFare, _commissionPct);
 
   double get _driverReceives =>
       ((_offeredFare - _platformFee) * 100).roundToDouble() / 100.0;
@@ -335,7 +341,7 @@ class _OfferReviewScreenState extends State<OfferReviewScreen> {
           Builder(
             builder: (_) {
               final resolvedPricing = PriceRangeHeatmapBar.resolvePricing(
-                pricing: widget.request.pricing,
+                pricing: _pricing,
                 distanceStr: widget.request.distance,
                 isRoundTrip: widget.request.isRoundTrip,
               );
@@ -391,7 +397,7 @@ class _OfferReviewScreenState extends State<OfferReviewScreen> {
                 _costRow('Your offered fare', _offeredFare),
                 const SizedBox(height: 4),
                 _costRow(
-                  'Marketplace fee (20%)',
+                  'Marketplace fee (${formatPct(_commissionPct)})',
                   -_platformFee,
                   subtitle: 'Deducted from your offer',
                 ),

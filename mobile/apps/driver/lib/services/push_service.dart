@@ -15,9 +15,16 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
 /// Driver FCM token registration + open-handling for ride alerts.
 class PushService with WidgetsBindingObserver {
-  PushService(this.app);
+  PushService(this.app, {this.showAlert, this.openPath});
 
   final AppState app;
+
+  /// Shows an alert with one button on top of the open screen.
+  final void Function(String text, String action, VoidCallback onTap)?
+      showAlert;
+
+  /// Opens a page of the app.
+  final void Function(String path)? openPath;
   bool _started = false;
   bool _listening = false;
   bool _tokenSyncedForSession = false;
@@ -52,7 +59,7 @@ class PushService with WidgetsBindingObserver {
         unawaited(_registerToken(token));
       });
 
-      _foregroundSub = FirebaseMessaging.onMessage.listen(_handleMessage);
+      _foregroundSub = FirebaseMessaging.onMessage.listen(handleForeground);
       _openedSub = FirebaseMessaging.onMessageOpenedApp.listen(_handleMessage);
 
       final initial = await messaging.getInitialMessage();
@@ -127,8 +134,40 @@ class PushService with WidgetsBindingObserver {
     );
   }
 
+  /// Shows [message] while the app is open. Android shows nothing by itself
+  /// then; iOS already does.
+  void _showInApp(RemoteMessage message, String action, VoidCallback onOpen) {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    final title = message.notification?.title?.trim() ?? '';
+    final body = message.notification?.body?.trim() ?? '';
+    final text = [title, body].where((s) => s.isNotEmpty).join('\n');
+    if (text.isEmpty) return;
+    showAlert?.call(text, action, onOpen);
+  }
+
+  @visibleForTesting
+  void handleForeground(RemoteMessage message) {
+    final data = message.data;
+    final roles = data['targetRoles']?.toString() ?? '';
+    final rideId = data['rideId']?.toString() ?? '';
+    if (roles.isEmpty || roles.contains('DRIVER')) {
+      if (rideId.isEmpty) {
+        // Account notices and announcements have no trip to open.
+        _showInApp(message, 'View', () => openPath?.call('/notifications'));
+        unawaited(app.refreshUnreadNotificationCount());
+        return;
+      }
+      if (rideId == AppState.supportChatId && !app.drivingEnabled) {
+        _showInApp(message, 'Open', () => _handleMessage(message));
+        return;
+      }
+    }
+    _handleMessage(message);
+  }
+
   void _handleMessage(RemoteMessage message) {
-    if (!app.drivingEnabled) {
+    if (!app.drivingEnabled &&
+        message.data['rideId'] != AppState.supportChatId) {
       // Driver is offline: suppress notification alerts
       return;
     }

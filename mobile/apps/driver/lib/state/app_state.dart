@@ -17,7 +17,27 @@ import '../utils/error_utils.dart';
 import 'driver_settings_mappers.dart';
 
 class AppState extends ChangeNotifier {
-  AppState({CanGoSession? api}) : api = api ?? CanGoSession();
+  AppState({CanGoSession? api}) : api = api ?? CanGoSession() {
+    this.api.client.onSuspended = _onSuspended;
+  }
+
+  /// The driver's own chat with support. The server knows this id.
+  static const supportChatId = 'support-driver';
+
+  /// Why the account was suspended, until the person closes the message.
+  String? suspensionNotice;
+
+  void _onSuspended(String message) {
+    if (suspensionNotice != null) return;
+    suspensionNotice = message;
+    notifyListeners();
+    if (isAuthenticated) unawaited(signOut());
+  }
+
+  void clearSuspensionNotice() {
+    suspensionNotice = null;
+    notifyListeners();
+  }
 
   final MockRepository repo = MockRepository.instance;
   final CanGoSession api;
@@ -404,7 +424,14 @@ class AppState extends ChangeNotifier {
     String? type,
     String? status,
   }) {
-    if (!drivingEnabled) return;
+    if (!drivingEnabled) {
+      // Offline drivers get no ride alerts, but can always talk to support.
+      if (rideId == supportChatId) {
+        pendingChatRideId = rideId;
+        notifyListeners();
+      }
+      return;
+    }
     if (type == 'chat') {
       pendingChatRideId = rideId;
       pendingRequestAlert = title ?? 'New message';

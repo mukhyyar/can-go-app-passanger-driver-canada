@@ -201,7 +201,10 @@ class _RideChatScreenState extends State<RideChatScreen> {
     final isVehicleGeneric = vehicleName.isEmpty ||
         vehicleName.toLowerCase() == 'primary' ||
         vehicleName.toLowerCase() == 'vehicle';
-    final title = !isTerminal && driverName != null && driverName.isNotEmpty
+    final isSupportChat = widget.rideId == AppState.supportChatId;
+    final title = isSupportChat
+        ? 'Can-Ride Support'
+        : !isTerminal && driverName != null && driverName.isNotEmpty
         ? driverName
         : (!isTerminal && !isVehicleGeneric
             ? vehicleName
@@ -215,7 +218,7 @@ class _RideChatScreenState extends State<RideChatScreen> {
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.canPop()
               ? context.pop()
-              : context.go('/ride/${widget.rideId}'),
+              : context.go(isSupportChat ? '/' : '/ride/${widget.rideId}'),
         ),
       ),
       body: Column(
@@ -256,7 +259,7 @@ class _RideChatScreenState extends State<RideChatScreen> {
                             itemBuilder: (_, i) {
                               final m = _messages[i];
                               final isSupport = m.senderRole == 'SUPPORT';
-                              final timeStr = _formatTime(m.createdAt);
+                              final timeStr = formatChatTime(m.createdAt);
                               final roleLabel = m.mine
                                   ? 'Passenger (You)'
                                   : (isSupport ? 'Can-Ride Support' : 'Driver');
@@ -473,14 +476,6 @@ class _RideChatScreenState extends State<RideChatScreen> {
       ),
     );
   }
-}
-
-String _formatTime(DateTime? dt) {
-  if (dt == null) return '';
-  final hour = dt.hour == 0 ? 12 : (dt.hour > 12 ? dt.hour - 12 : dt.hour);
-  final minute = dt.minute.toString().padLeft(2, '0');
-  final ampm = dt.hour >= 12 ? 'PM' : 'AM';
-  return '$hour:$minute $ampm';
 }
 
 class _ChatMsg {

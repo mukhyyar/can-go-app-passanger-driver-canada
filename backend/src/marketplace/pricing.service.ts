@@ -113,6 +113,37 @@ export function guidanceForVehicle<T extends PriceSnapshot>(
   return rate ? { ...rest, ...rate } : rest;
 }
 
+export type VehicleLimits = Pick<
+  ClassRate,
+  'guidanceAmount' | 'minBid' | 'maxBid' | 'platformCommissionPct'
+>;
+
+/**
+ * Bid limits and commission per vehicle class, so a driver with several
+ * vehicles sees the ones their bid will be held to. Older class names included.
+ */
+export function limitsByVehicleClass(
+  snapshot: PriceSnapshot,
+): Record<string, VehicleLimits> | undefined {
+  const { classRates } = snapshot;
+  if (!classRates) return undefined;
+  const keys = [...Object.keys(classRates), ...Object.keys(CLASS_ALIASES)];
+  return Object.fromEntries(
+    keys.map((key) => {
+      const g = guidanceForVehicle(snapshot, key);
+      return [
+        key,
+        {
+          guidanceAmount: g.guidanceAmount,
+          minBid: g.minBid,
+          maxBid: g.maxBid,
+          platformCommissionPct: g.platformCommissionPct,
+        },
+      ];
+    }),
+  );
+}
+
 /** Round-trip guidance covers both legs. */
 export function doubleForRoundTrip<T extends PriceSnapshot>(quote: T): T {
   const double = <R extends ClassRate>(rate: R): R => {

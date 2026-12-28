@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { UserRole } from '@prisma/client';
+import { suspendedMessage } from './suspension-message';
 
 export type AccessPayload = {
   sub: string;
@@ -172,6 +173,10 @@ export class TokensService {
         where: { userId: existing.userId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
+      // Suspending ends every session, so this is where the apps find out.
+      if (existing.user.isSuspended) {
+        throw new UnauthorizedException(suspendedMessage(existing.user));
+      }
       throw new UnauthorizedException(
         'Refresh token reuse detected; sessions revoked',
       );
@@ -182,7 +187,7 @@ export class TokensService {
     }
 
     if (existing.user.isSuspended) {
-      throw new UnauthorizedException('Account suspended');
+      throw new UnauthorizedException(suspendedMessage(existing.user));
     }
 
     await this.prisma.refreshToken.update({

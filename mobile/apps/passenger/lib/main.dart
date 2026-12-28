@@ -38,7 +38,31 @@ class PassengerApp extends StatefulWidget {
 class _PassengerAppState extends State<PassengerApp> {
   late final AppState _state = AppState();
   late final GoRouter _router = createRouter(_state);
-  late final PushService _push = PushService(_state);
+  late final PushService _push = PushService(
+    _state,
+    showAlert: _showAlert,
+    openPath: (path) => _router.push(path),
+    currentPath: () => _router.state.matchedLocation,
+  );
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  void _showAlert(String text, String action, VoidCallback onTap) {
+    _messenger.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: GtColors.brand,
+          duration: const Duration(seconds: 6),
+          content: Text(text, maxLines: 4, overflow: TextOverflow.ellipsis),
+          action: SnackBarAction(
+            label: action,
+            textColor: Colors.white,
+            onPressed: onTap,
+          ),
+        ),
+      );
+  }
 
   @override
   void initState() {
@@ -64,6 +88,7 @@ class _PassengerAppState extends State<PassengerApp> {
         title: 'Can-Ride',
         theme: GtTheme.light(),
         debugShowCheckedModeBanner: false,
+        scaffoldMessengerKey: _messenger,
         routerConfig: _router,
         builder: (context, child) {
           return ListenableBuilder(
@@ -73,7 +98,11 @@ class _PassengerAppState extends State<PassengerApp> {
                 ready: _state.ready,
                 role: GtSplashRole.passenger,
                 minDisplay: const Duration(milliseconds: 3200),
-                child: child ?? const SizedBox.shrink(),
+                child: GtSuspendedNotice(
+                  message: _state.suspensionNotice,
+                  onClose: _state.clearSuspensionNotice,
+                  child: child ?? const SizedBox.shrink(),
+                ),
               );
             },
           );

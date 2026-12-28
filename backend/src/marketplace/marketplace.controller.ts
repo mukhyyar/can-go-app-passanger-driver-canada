@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -29,6 +30,7 @@ import { CancellationPolicyService } from './cancellation-policy.service';
 import { DriverCancellationService } from './driver-cancellation.service';
 import {
   AddRideTipDto,
+  CheckPromoDto,
   ConfirmPaymentDto,
   CreateChangeRequestDto,
   CreateOfferDto,
@@ -80,6 +82,15 @@ export class MarketplaceController {
   @Throttle({ default: { limit: 60, ttl: 60000 } })
   quote(@Body() dto: PricingQuoteDto) {
     return this.pricing.quote(dto);
+  }
+
+  @Post('promos/check')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.PASSENGER)
+  @Throttle({ default: { limit: 15, ttl: 60000 } })
+  checkPromo(@Body() dto: CheckPromoDto) {
+    return this.marketplace.checkPromo(dto.code);
   }
 
   @Post('rides')

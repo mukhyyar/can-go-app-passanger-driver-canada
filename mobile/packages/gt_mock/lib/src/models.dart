@@ -185,6 +185,13 @@ class OfferPriceBreakdown {
   final String? ridePriceNote;
   final String? marketplaceFeeNote;
 
+  /// The server takes a promo out of [originalTotal] and [discount] when a
+  /// return or enquiry discount is also present. These two include it always.
+  double get _promoLeftOut =>
+      returnDiscountAmount + enquiryDiscountAmount > 0 ? promotion : 0;
+  double get fullOriginalTotal => originalTotal + _promoLeftOut;
+  double get fullDiscount => discount + _promoLeftOut;
+
   factory OfferPriceBreakdown.fromBasePrice(
     double basePrice, {
     String currency = 'CAD',
@@ -1040,6 +1047,19 @@ class DriverVehicle {
   }
 }
 
+/// Commission shown only when the server has not sent the rate of a ride.
+const double kDefaultCommissionPct = 20;
+
+/// "20%" or "12.5%", for fee labels.
+String formatPct(double pct) {
+  final s = pct.toStringAsFixed(2);
+  return '${s.replaceFirst(RegExp(r'\.?0+$'), '')}%';
+}
+
+/// Commission on a fare, rounded to cents the way the server does.
+double commissionOn(double fare, double pct) =>
+    (fare * pct).roundToDouble() / 100.0;
+
 class PricingGuidance {
   const PricingGuidance({
     required this.guidanceAmount,
@@ -1050,6 +1070,7 @@ class PricingGuidance {
     this.durationMin,
     this.isRoundTrip = false,
     this.legs = 1,
+    this.byVehicleClass = const {},
   });
 
   final double guidanceAmount;
@@ -1060,6 +1081,17 @@ class PricingGuidance {
   final double? durationMin;
   final bool isRoundTrip;
   final int legs;
+
+  /// Bid limits and commission of each vehicle class, when the server sends them.
+  final Map<String, PricingGuidance> byVehicleClass;
+
+  /// The limits and commission a bid with this vehicle is held to.
+  PricingGuidance forVehicleClass(String? vehicleClass) {
+    if (byVehicleClass.isEmpty || vehicleClass == null) return this;
+    return byVehicleClass[vehicleClass.toLowerCase().trim()] ??
+        byVehicleClass['*'] ??
+        this;
+  }
 
   factory PricingGuidance.fromJson(Map<String, dynamic> json) {
     double asDouble(dynamic v, [double fallback = 0]) {
@@ -1078,7 +1110,10 @@ class PricingGuidance {
       guidanceAmount: asDouble(json['guidanceAmount']),
       minBid: asDouble(json['minBid']),
       maxBid: asDouble(json['maxBid']),
-      platformCommissionPct: asDouble(json['platformCommissionPct']),
+      platformCommissionPct: asDouble(
+        json['platformCommissionPct'],
+        kDefaultCommissionPct,
+      ),
       distanceKm: json['distanceKm'] == null
           ? null
           : asDouble(json['distanceKm']),
@@ -1087,6 +1122,17 @@ class PricingGuidance {
           : asDouble(json['durationMin']),
       isRoundTrip: json['isRoundTrip'] as bool? ?? false,
       legs: asInt(json['legs'], 1),
+      byVehicleClass: json['byVehicleClass'] is Map
+          ? {
+              for (final e in (json['byVehicleClass'] as Map).entries)
+                if (e.value is Map)
+                  e.key.toString(): PricingGuidance.fromJson({
+                    ...json,
+                    ...Map<String, dynamic>.from(e.value as Map),
+                    'byVehicleClass': null,
+                  }),
+            }
+          : const {},
     );
   }
 }

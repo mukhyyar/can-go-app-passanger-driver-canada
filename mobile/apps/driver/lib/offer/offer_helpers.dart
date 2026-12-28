@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:gt_mock/gt_mock.dart';
 
 /// Currency display helpers — never hardcodes offer amounts.
 class MoneyFormat {
@@ -91,11 +92,10 @@ class OfferDraft {
 
   double get totalPrice => (outboundPrice ?? 0) + (returnPrice ?? 0);
 
-  /// 20% marketplace fee deducted from driver's offer
-  double get platformFee =>
-      ((totalPrice * 0.20) * 100).roundToDouble() / 100.0;
+  /// Marketplace fee at the default rate; screens use the rate of the ride.
+  double get platformFee => commissionOn(totalPrice, kDefaultCommissionPct);
 
-  /// Net driver payout: offer minus 20% marketplace fee
+  /// Net driver payout at the default rate.
   double get driverReceives =>
       ((totalPrice - platformFee) * 100).roundToDouble() / 100.0;
 

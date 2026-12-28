@@ -859,6 +859,18 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     }
   }
 
+  /// " (15%)" from the rate frozen on the accepted bid.
+  String _feePctLabel(DriverRequest r) {
+    final fare = r.offerPrice ?? 0;
+    final pct = r.myOffer?.platformCommissionPct ??
+        (fare > 0
+            ? ((fare - (r.driverEarning! - (r.tipAmount ?? 0))) / fare * 1000)
+                    .roundToDouble() /
+                10
+            : null);
+    return pct == null || pct < 0 ? '' : ' (${formatPct(pct)})';
+  }
+
   bool get _isTerminal {
     final r = _ride;
     final statusUpper = _serverStatus.toUpperCase();
@@ -1228,9 +1240,9 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                                         mainAxisAlignment:
                                             MainAxisAlignment.spaceBetween,
                                         children: [
-                                          const Text(
-                                            'Marketplace fee (20%)',
-                                            style: TextStyle(
+                                          Text(
+                                            'Marketplace fee${_feePctLabel(r)}',
+                                            style: const TextStyle(
                                               fontSize: 14,
                                               color: GtColors.textSecondary,
                                               fontWeight: FontWeight.w600,

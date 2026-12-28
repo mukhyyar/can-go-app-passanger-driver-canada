@@ -12,7 +12,26 @@ enum ServiceType { ride, perHour, delivery }
 
 class AppState extends ChangeNotifier {
   AppState({CanGoSession? session}) : api = session ?? CanGoSession() {
+    api.client.onSuspended = _onSuspended;
     _bootstrap();
+  }
+
+  /// The passenger's own chat with support. The server knows this id.
+  static const supportChatId = 'support-passenger';
+
+  /// Why the account was suspended, until the person closes the message.
+  String? suspensionNotice;
+
+  void _onSuspended(String message) {
+    if (suspensionNotice != null) return;
+    suspensionNotice = message;
+    notifyListeners();
+    if (isAuthenticated) unawaited(logout());
+  }
+
+  void clearSuspensionNotice() {
+    suspensionNotice = null;
+    notifyListeners();
   }
 
   final MockRepository repo = MockRepository.instance;
@@ -1791,6 +1810,7 @@ class AppState extends ChangeNotifier {
     flight = '';
     signage = '';
     promoCode = '';
+    promoMessage = null;
     promoEnabled = false;
     returnEnabled = false;
     returnDateTime = null;
@@ -1984,6 +2004,49 @@ class AppState extends ChangeNotifier {
 
   void setPromoCode(String value) {
     promoCode = value;
+    promoMessage = null;
+    notifyListeners();
+  }
+
+  /// Result of the last [checkPromo], cleared when the code is edited.
+  String? promoMessage;
+  bool promoValid = false;
+  bool promoChecking = false;
+
+  /// Tells the passenger now whether the code works. Booking checks it again.
+  Future<void> checkPromo() async {
+    final code = promoCode.trim();
+    if (code.isEmpty || promoChecking) return;
+    promoChecking = true;
+    promoMessage = null;
+    notifyListeners();
+    var valid = false;
+    String message;
+    if (!isAuthenticated) {
+      message = 'Sign in to check this code';
+    } else {
+      try {
+        final promo = await api.marketplace.checkPromo(code);
+        final pct = promo['percentOff'] as num?;
+        final amount = promo['amountOff'] as num?;
+        valid = true;
+        message = pct != null
+            ? 'Code applied: ${formatPct(pct.toDouble())} off the ride fare'
+            : 'Code applied: ${formatMoney(amount ?? 0, 'CAD')} off the ride fare';
+      } on ApiException catch (e) {
+        message = e.statusCode == 400
+            ? e.message
+            : 'Could not check the code now. It will be checked when you book.';
+      } catch (_) {
+        message =
+            'Could not check the code now. It will be checked when you book.';
+      }
+    }
+    promoChecking = false;
+    if (promoCode.trim() == code) {
+      promoValid = valid;
+      promoMessage = message;
+    }
     notifyListeners();
   }
 
@@ -2115,6 +2178,7 @@ class AppState extends ChangeNotifier {
     comment = '';
     promoEnabled = false;
     promoCode = '';
+    promoMessage = null;
     termsAccepted = false;
     _isCreatingBooking = false;
     me = null;

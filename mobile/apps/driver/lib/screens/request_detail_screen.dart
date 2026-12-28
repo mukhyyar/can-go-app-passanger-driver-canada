@@ -220,16 +220,19 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
       final ret = _draft.returnPrice;
       if (ret == null || ret < 0) return 'Enter a valid B → A price';
     }
+    final pricing = req?.pricing?.forVehicleClass(
+      approved.firstWhere((v) => v.id == _draft.vehicleId).vehicleClass,
+    );
     if (req != null &&
-        req.pricing != null &&
-        req.pricing!.minBid > 0 &&
-        req.pricing!.maxBid > req.pricing!.minBid) {
+        pricing != null &&
+        pricing.minBid > 0 &&
+        pricing.maxBid > pricing.minBid) {
       final total = _draft.totalPrice;
-      if (total < req.pricing!.minBid - 0.001) {
-        return 'Offer cannot be lower than minimum eligible ${MoneyFormat.formatFlexible(req.pricing!.minBid, req.currency)}';
+      if (total < pricing.minBid - 0.001) {
+        return 'Offer cannot be lower than minimum eligible ${MoneyFormat.formatFlexible(pricing.minBid, req.currency)}';
       }
-      if (total > req.pricing!.maxBid + 0.001) {
-        return 'Offer cannot exceed maximum eligible ${MoneyFormat.formatFlexible(req.pricing!.maxBid, req.currency)}';
+      if (total > pricing.maxBid + 0.001) {
+        return 'Offer cannot exceed maximum eligible ${MoneyFormat.formatFlexible(pricing.maxBid, req.currency)}';
       }
     }
     for (final r in req?.requiredOptions ?? const <String>[]) {
@@ -801,7 +804,11 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                       builder: (_) {
                         final myOffer = req.myOffer!;
                         final offered = myOffer.bidAmount;
-                        final fee = ((offered * 0.20) * 100).roundToDouble() / 100.0;
+                        // The rate frozen on the offer, not today's rule.
+                        final pct = myOffer.platformCommissionPct ??
+                            req.pricing?.platformCommissionPct ??
+                            kDefaultCommissionPct;
+                        final fee = commissionOn(offered, pct);
                         final driverReceives = ((offered - fee) * 100).roundToDouble() / 100.0;
 
                         return Container(
@@ -870,7 +877,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                               _offerCostRow('Your offered fare', offered, currency),
                               const SizedBox(height: 4),
                               _offerCostRow(
-                                'Marketplace fee (20%)',
+                                'Marketplace fee (${formatPct(pct)})',
                                 -fee,
                                 currency,
                                 subtitle: 'Deducted from your offer',

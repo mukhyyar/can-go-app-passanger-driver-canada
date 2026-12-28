@@ -202,7 +202,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
         ? (!isTerminal && ride.first.passengerName?.toString().isNotEmpty == true
             ? ride.first.passengerName as String
             : 'Ride ${ride.first.displayId}')
-        : 'Chat';
+        : (_rideId == AppState.supportChatId ? 'Can-Ride Support' : 'Chat');
 
     return Scaffold(
       backgroundColor: GtColors.bgGrey,
@@ -258,7 +258,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                             itemBuilder: (_, i) {
                               final m = _messages[i];
                               final isSupport = m.senderRole == 'SUPPORT';
-                              final timeStr = _formatTime(m.createdAt);
+                              final timeStr = formatChatTime(m.createdAt);
                               final roleLabel = m.mine
                                   ? 'Driver (You)'
                                   : (isSupport ? 'Can-Ride Support' : 'Passenger');
@@ -474,14 +474,6 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
       ),
     );
   }
-}
-
-String _formatTime(DateTime? dt) {
-  if (dt == null) return '';
-  final hour = dt.hour == 0 ? 12 : (dt.hour > 12 ? dt.hour - 12 : dt.hour);
-  final minute = dt.minute.toString().padLeft(2, '0');
-  final ampm = dt.hour >= 12 ? 'PM' : 'AM';
-  return '$hour:$minute $ampm';
 }
 
 class _Msg {

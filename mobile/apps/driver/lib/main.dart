@@ -40,13 +40,36 @@ class _DriverAppState extends State<DriverApp> {
   late final AppState _state;
   late final GoRouter _router;
   late final PushService _push;
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  void _showAlert(String text, String action, VoidCallback onTap) {
+    _messenger.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: GtColors.brand,
+          duration: const Duration(seconds: 6),
+          content: Text(text, maxLines: 4, overflow: TextOverflow.ellipsis),
+          action: SnackBarAction(
+            label: action,
+            textColor: Colors.white,
+            onPressed: onTap,
+          ),
+        ),
+      );
+  }
 
   @override
   void initState() {
     super.initState();
     _state = widget.appState ?? AppState();
     _router = createRouter(_state);
-    _push = PushService(_state);
+    _push = PushService(
+      _state,
+      showAlert: _showAlert,
+      openPath: (path) => _router.push(path),
+    );
     _state.syncPushToken = _push.syncToken;
     if (widget.appState == null || !_state.loaded) {
       _state.load();
@@ -72,6 +95,7 @@ class _DriverAppState extends State<DriverApp> {
             title: 'Can-Ride Driver',
             debugShowCheckedModeBanner: false,
             theme: GtTheme.light(),
+            scaffoldMessengerKey: _messenger,
             routerConfig: _router,
             builder: (context, child) {
               return GtSplashGate(
@@ -79,7 +103,11 @@ class _DriverAppState extends State<DriverApp> {
                 role: GtSplashRole.driver,
                 minDisplay: const Duration(milliseconds: 3200),
                 tagline: 'Drive. Earn. Explore with CAN-RIDE',
-                child: child ?? const SizedBox.shrink(),
+                child: GtSuspendedNotice(
+                  message: _state.suspensionNotice,
+                  onClose: _state.clearSuspensionNotice,
+                  child: child ?? const SizedBox.shrink(),
+                ),
               );
             },
           );

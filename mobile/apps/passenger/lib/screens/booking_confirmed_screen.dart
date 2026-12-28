@@ -77,6 +77,9 @@ class _BookingConfirmedScreenState extends State<BookingConfirmedScreen> {
             ? _num(breakdownQuote['platformFee'])
             : (((rideFare * 0.2) * 100).roundToDouble() / 100.0));
 
+    final promotion = breakdown?.promotion ??
+        (breakdownQuote is Map ? _num(breakdownQuote['promotion']) : 0.0);
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -188,6 +191,11 @@ class _BookingConfirmedScreenState extends State<BookingConfirmedScreen> {
                           _row('Ride fare', formatMoney(rideFare, currency)),
                           _row('Platform fee', formatMoney(platformFee, currency)),
                         ],
+                        if (promotion > 0)
+                          _row(
+                            'Promo code',
+                            '-${formatMoney(promotion, currency)}',
+                          ),
                         _row('Total', formatMoney(total, currency)),
                         if (online > 0)
                           _row('Paid online', formatMoney(online, currency)),

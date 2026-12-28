@@ -104,6 +104,10 @@ class ApiClient {
   final TokenStore tokens;
   final http.Client _http;
 
+  /// Called with the reason when the session ended because the account is
+  /// suspended.
+  void Function(String message)? onSuspended;
+
   /// Process-wide single-flight refresh. Token storage is global; concurrent
   /// clients must not rotate the same refresh token (server revokes all
   /// sessions on reuse).
@@ -335,6 +339,15 @@ class ApiClient {
           refreshAfter != null &&
           (accessAfter != accessBefore || refreshAfter != refresh)) {
         return true;
+      }
+      if (res.statusCode == 401) {
+        try {
+          _decode(res);
+        } on ApiException catch (e) {
+          if (e.message.toLowerCase().contains('suspended')) {
+            onSuspended?.call(e.message);
+          }
+        }
       }
     } catch (_) {}
     await tokens.clear();

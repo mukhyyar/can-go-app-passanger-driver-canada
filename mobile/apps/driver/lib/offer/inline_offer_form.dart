@@ -276,7 +276,12 @@ class _InlineOfferFormState extends State<InlineOfferForm> {
     }
 
     final resolvedPricing = PriceRangeHeatmapBar.resolvePricing(
-      pricing: widget.request.pricing,
+      pricing: widget.request.pricing?.forVehicleClass(
+        widget.vehicles
+            .where((v) => v.id == widget.draft.vehicleId)
+            .firstOrNull
+            ?.vehicleClass,
+      ),
       distanceStr: widget.request.distance,
       isRoundTrip: widget.request.isRoundTrip,
     );

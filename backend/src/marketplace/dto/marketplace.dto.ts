@@ -103,6 +103,13 @@ export class PricingQuoteDto {
   durationMin?: number;
 }
 
+export class CheckPromoDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  code!: string;
+}
+
 export class CreateRideDto {
   @IsIn([...MARKETPLACE_SERVICE_TYPES])
   serviceType!: (typeof MARKETPLACE_SERVICE_TYPES)[number];

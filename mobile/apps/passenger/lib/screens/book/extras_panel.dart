@@ -149,13 +149,42 @@ class ExtrasPanel extends StatelessWidget {
                   const SizedBox(height: 4),
                   _ExtraField(
                     icon: Icons.local_offer_outlined,
-                    child: BoundField(
-                      fieldKey: const ValueKey('promo'),
-                      initial: state.promoCode,
-                      hint: 'Enter promo code',
-                      onChanged: state.setPromoCode,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: BoundField(
+                            fieldKey: const ValueKey('promo'),
+                            initial: state.promoCode,
+                            hint: 'Enter promo code',
+                            onChanged: state.setPromoCode,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: state.promoCode.trim().isEmpty ||
+                                  state.promoChecking
+                              ? null
+                              : state.checkPromo,
+                          child: Text(
+                            state.promoChecking ? 'Checking…' : 'Apply',
+                          ),
+                        ),
+                      ],
                     ),
                   ),
+                  if (state.promoMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                      child: Text(
+                        state.promoMessage!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: state.promoValid
+                              ? GtColors.green
+                              : GtColors.red,
+                        ),
+                      ),
+                    ),
                 ],
               ],
             ),

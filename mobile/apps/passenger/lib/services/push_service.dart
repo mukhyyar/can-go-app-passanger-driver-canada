@@ -17,9 +17,24 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 /// Web: no FCM — optional query deep links only.
 /// Mobile: Firebase Messaging token registration + notification open handling.
 class PushService with WidgetsBindingObserver {
-  PushService(this.app);
+  PushService(
+    this.app, {
+    this.showAlert,
+    this.openPath,
+    this.currentPath,
+  });
 
   final AppState app;
+
+  /// Shows an alert with one button on top of the open screen.
+  final void Function(String text, String action, VoidCallback onTap)?
+      showAlert;
+
+  /// Opens a page of the app.
+  final void Function(String path)? openPath;
+
+  /// Page on screen, so a chat that is open does not alert about itself.
+  final String Function()? currentPath;
   bool _started = false;
   bool _listening = false;
   bool _tokenSyncedForSession = false;
@@ -55,13 +70,7 @@ class PushService with WidgetsBindingObserver {
         unawaited(_registerToken(token));
       });
 
-      _foregroundSub = FirebaseMessaging.onMessage.listen((message) {
-        final data = message.data;
-        final rideId = data['rideId']?.toString();
-        if (rideId != null && rideId.isNotEmpty) {
-          app.refreshRide(rideId);
-        }
-      });
+      _foregroundSub = FirebaseMessaging.onMessage.listen(handleForeground);
       _openedSub = FirebaseMessaging.onMessageOpenedApp.listen(_handleMessage);
 
       final initial = await messaging.getInitialMessage();
@@ -135,6 +144,39 @@ class PushService with WidgetsBindingObserver {
       token: token,
       platform: defaultTargetPlatform.name,
     );
+  }
+
+  /// Shows [message] while the app is open. Android shows nothing by itself
+  /// then; iOS already does.
+  void _showInApp(RemoteMessage message, String action, VoidCallback onOpen) {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    final title = message.notification?.title?.trim() ?? '';
+    final body = message.notification?.body?.trim() ?? '';
+    final text = [title, body].where((s) => s.isNotEmpty).join('\n');
+    if (text.isEmpty) return;
+    showAlert?.call(text, action, onOpen);
+  }
+
+  @visibleForTesting
+  void handleForeground(RemoteMessage message) {
+    final data = message.data;
+    final rideId = data['rideId']?.toString() ?? '';
+    final isSupport = rideId == AppState.supportChatId;
+    if (rideId.isNotEmpty && !isSupport) app.refreshRide(rideId);
+
+    final roles = data['targetRoles']?.toString() ?? '';
+    if (roles.isNotEmpty && !roles.contains('PASSENGER')) return;
+    if (rideId.isEmpty) {
+      // Account notices and announcements have no ride to open.
+      _showInApp(message, 'View', () => openPath?.call('/notifications'));
+    } else if (data['type'] == 'chat') {
+      // Offers and ride updates already alert through the live connection.
+      final path = '/ride/$rideId/chat';
+      if (currentPath?.call() != path) {
+        _showInApp(message, 'Open', () => openPath?.call(path));
+      }
+    }
+    unawaited(app.refreshUnreadNotificationCount());
   }
 
   void _handleMessage(RemoteMessage message) {

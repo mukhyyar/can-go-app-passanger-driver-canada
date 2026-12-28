@@ -87,6 +87,11 @@ describe('bid limits shown to a driver', () => {
     );
     expect(ride.priceSnapshot).toMatchObject(rate('van', 200));
     expect(ride.pricingGuidance).toMatchObject({ minBid: 160, maxBid: 300 });
+    // The bid form switches to these when another vehicle is chosen.
+    expect(ride.pricingGuidance?.byVehicleClass?.luxury).toMatchObject({
+      minBid: 240,
+      maxBid: 450,
+    });
     expect(ride.priceSnapshot).not.toHaveProperty('classRates');
   });
 
@@ -111,6 +116,7 @@ describe('bid limits shown to a driver', () => {
       'ride-1',
     );
     expect(ride.pricingGuidance).toMatchObject({ minBid: 80, maxBid: 150 });
+    expect(ride.pricingGuidance).not.toHaveProperty('byVehicleClass');
     expect(ride.priceSnapshot).not.toHaveProperty('classRates');
   });
 });

@@ -8,6 +8,7 @@ import 'package:gt_ui/gt_ui.dart';
 import 'package:passenger/services/stripe_payment_service.dart';
 import 'package:passenger/state/app_state.dart';
 import 'package:passenger/utils/error_utils.dart';
+import 'package:passenger/utils/discount_label.dart';
 import 'package:provider/provider.dart';
 
 class PaymentScreen extends StatefulWidget {
@@ -427,6 +428,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
       displayTotal = originalTotal;
     }
 
+    final promotion = breakdown?.promotion ?? 0.0;
+    // Out of originalTotal already when another discount is present.
+    final promoLeftOut =
+        returnDiscountAmount + enquiryDiscountAmount > 0 ? promotion : 0.0;
+
     final quoteTotal = quote != null ? _num(quote['totalAmount']) : 0.0;
     final effectiveTotal =
         (quoteTotal > 0 && (quoteTotal - displayTotal).abs() < 0.05)
@@ -608,7 +614,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                           ),
                         ),
                         Text(
-                          formatMoney(originalTotal, currency),
+                          formatMoney(originalTotal + promoLeftOut, currency),
                           style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w600,
@@ -629,16 +635,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        () {
-                          if (returnDiscountAmount > 0 &&
-                              enquiryDiscountAmount > 0) {
-                            return '15% Return + 5% Enquiry Discount applied (-${formatMoney(discountAmount, currency)})';
-                          }
-                          if (enquiryDiscountAmount > 0) {
-                            return '5% Enquiry Discount applied (-${formatMoney(enquiryDiscountAmount, currency)})';
-                          }
-                          return '15% Return Ride Discount applied (-${formatMoney(discountAmount, currency)})';
-                        }(),
+                        discountLabel(breakdown!, currency, applied: true),
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
@@ -708,7 +705,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         ],
                         if (discountAmount > 0) ...[
                           const SizedBox(height: 8),
-                          _costRow('Original fare', originalTotal, currency),
+                          _costRow(
+                            'Original fare',
+                            originalTotal + promoLeftOut,
+                            currency,
+                          ),
                           if (returnDiscountAmount > 0) ...[
                             const SizedBox(height: 8),
                             _costRow(
@@ -727,7 +728,15 @@ class _PaymentScreenState extends State<PaymentScreen> {
                               isDiscount: true,
                             ),
                           ],
-                          if (returnDiscountAmount <= 0 &&
+                          if (promotion > 0) ...[
+                            const SizedBox(height: 8),
+                            _costRow(
+                              'Promo code',
+                              -promotion,
+                              currency,
+                              isDiscount: true,
+                            ),
+                          ] else if (returnDiscountAmount <= 0 &&
                               enquiryDiscountAmount <= 0) ...[
                             const SizedBox(height: 8),
                             _costRow(

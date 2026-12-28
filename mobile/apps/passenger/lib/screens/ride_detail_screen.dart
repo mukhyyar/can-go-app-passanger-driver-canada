@@ -3640,6 +3640,11 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                               formatMoney(platformFee, currency),
                             ),
                           ],
+                          if ((effectiveBreakdown?.promotion ?? 0) > 0)
+                            _row(
+                              'Promo code',
+                              '-${formatMoney(effectiveBreakdown!.promotion, currency)}',
+                            ),
                           if ((ride.tipAmount ?? 0) > 0)
                             _row(
                               'Tip (to driver)',

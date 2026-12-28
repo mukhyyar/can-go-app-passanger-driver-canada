@@ -16,6 +16,7 @@ import 'package:passenger/screens/ride_chat_screen.dart';
 import 'package:passenger/screens/ride_detail_screen.dart';
 import 'package:passenger/screens/shell.dart';
 import 'package:passenger/screens/waiting_screen.dart';
+import 'package:passenger/screens/support_screen.dart';
 import 'package:passenger/state/app_state.dart';
 
 GoRouter createRouter(AppState state) {
@@ -125,6 +126,10 @@ GoRouter createRouter(AppState state) {
         builder: (_, state) => BookingConfirmedScreen(
           rideId: state.pathParameters['rideId']!,
         ),
+      ),
+      GoRoute(
+        path: '/support',
+        builder: (_, __) => const SupportScreen(),
       ),
       GoRoute(
         path: '/ride/:rideId/chat',
