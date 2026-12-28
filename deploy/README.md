@@ -43,6 +43,8 @@ Server key: IP-restrict to droplet `165.227.45.3`. Browser key: HTTP referrers f
 
 Push to `main` → `.github/workflows/deploy.yml` SSHs to the droplet and runs `deploy/scripts/deploy.sh`.
 
+The script builds everything in `/opt/cango/.deploy/build` and only then swaps it in, so a failed build leaves the live site as it was. If the new version does not answer on ports 4000, 3001 and 3002, the previous one is put back. Database changes are not undone, so keep them compatible with the previous version. Needs about 3 GB of free disk space.
+
 GitHub secrets: `DROPLET_HOST`, `DROPLET_USER`, `DROPLET_SSH_KEY`.
 
 ## One-time bootstrap

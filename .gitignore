@@ -46,6 +46,7 @@ backend/node_modules/
 backend/dist/
 apps/**/node_modules/
 apps/**/.next/
+/.deploy/
 
 # Coverage
 coverage/

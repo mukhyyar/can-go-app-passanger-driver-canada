@@ -28,4 +28,10 @@ jobs:
             set -euo pipefail
             export APP_ROOT=/opt/cango
             export DEPLOY_BRANCH=main
-            bash /opt/cango/deploy/scripts/deploy.sh
+            # Run the deploy script from the commit being deployed, not the one on disk.
+            cd "$APP_ROOT"
+            git fetch --prune origin "$DEPLOY_BRANCH"
+            script="$(mktemp)"
+            trap 'rm -f "$script"' EXIT
+            git show "origin/$DEPLOY_BRANCH:deploy/scripts/deploy.sh" > "$script"
+            bash "$script"
