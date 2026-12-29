@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
-import { Roboto } from 'next/font/google';
+import localFont from 'next/font/local';
 import { Providers } from '../components/providers';
 import './globals.css';
 
-const roboto = Roboto({
-  subsets: ['latin'],
-  weight: ['400', '500', '700', '900'],
+// Kept in the project: downloading it from Google made deploys fail at random.
+const roboto = localFont({
+  src: './fonts/roboto-latin.woff2',
+  weight: '100 900',
 });
 
 export const metadata: Metadata = {
