@@ -685,7 +685,7 @@ Future<void> showDriverCancellationPolicyDialog(BuildContext context) {
             _dialogPolicySection(
               title: '4. Passenger No-Show Procedure',
               body:
-                  'If the passenger fails to appear at pickup after the included waiting period (15 minutes for standard trips, 60 minutes for airports/ports), do NOT cancel the trip here. Instead, select "Passenger No-Show" to protect your compensation and earn the eligible no-show fee.',
+                  'If the passenger fails to appear at pickup after the included waiting period (shown on the trip while you wait), do NOT cancel the trip here. Instead, select "Passenger No-Show" to protect your compensation and earn the eligible no-show fee.',
             ),
           ],
         ),

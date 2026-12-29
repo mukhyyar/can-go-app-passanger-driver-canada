@@ -3063,12 +3063,16 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     }
   }
 
+  /// The minutes come from the server, which also decides when a no-show is
+  /// allowed. The fixed ones are only for old rides saved without them.
   WaitingCategoryInfo _getWaitingCategoryInfo(DriverRequest r) {
     if (r.flight != null && r.flight!.trim().isNotEmpty) {
-      return const WaitingCategoryInfo(
+      final mins = r.pickupWaitMin ?? 60;
+      return WaitingCategoryInfo(
         category: 'Flight Tracking',
-        badgeLabel: '✈️ Flight tracking (60 min wait · Delay tracked up to 7h)',
-        allowedMinutes: 60,
+        badgeLabel:
+            '✈️ Flight tracking ($mins min wait · Delay tracked up to 7h)',
+        allowedMinutes: mins,
       );
     }
     final from = r.from.toLowerCase();
@@ -3077,10 +3081,11 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
       caseSensitive: false,
     ).hasMatch(from);
     if (isAirportOrPort) {
-      return const WaitingCategoryInfo(
+      final mins = r.pickupWaitMin ?? 60;
+      return WaitingCategoryInfo(
         category: 'Airports and Cruise Ports',
-        badgeLabel: '✈️ Airports and cruise ports (60 min wait)',
-        allowedMinutes: 60,
+        badgeLabel: '✈️ Airports and cruise ports ($mins min wait)',
+        allowedMinutes: mins,
       );
     }
     final isTrainStation = RegExp(
@@ -3088,10 +3093,11 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
       caseSensitive: false,
     ).hasMatch(from);
     if (isTrainStation) {
-      return const WaitingCategoryInfo(
+      final mins = r.pickupWaitMin ?? 30;
+      return WaitingCategoryInfo(
         category: 'Train Stations',
-        badgeLabel: '🚆 Train stations (30 min wait)',
-        allowedMinutes: 30,
+        badgeLabel: '🚆 Train stations ($mins min wait)',
+        allowedMinutes: mins,
       );
     }
     if (r.pickupWaitMin != null && r.pickupWaitMin! <= 5) {

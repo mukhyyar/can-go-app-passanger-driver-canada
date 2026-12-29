@@ -1667,6 +1667,8 @@ class AppState extends ChangeNotifier {
   void setServiceType(ServiceType type) {
     if (serviceType == type) return;
     serviceType = type;
+    // A code can be limited to some services, so it has to be checked again.
+    promoMessage = null;
     if (type == ServiceType.perHour &&
         perHourDurationMinutes == null &&
         !perHourHasEnd) {
@@ -2010,7 +2012,15 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Result of the last [checkPromo], cleared when the code is edited.
+  /// The chosen service as the server names it.
+  String get _serviceCode => switch (serviceType) {
+        ServiceType.perHour => 'PER_HOUR',
+        ServiceType.delivery => 'DELIVERY',
+        ServiceType.ride => 'RIDE',
+      };
+
+  /// Result of the last [checkPromo], cleared when the code or the service
+  /// changes.
   String? promoMessage;
   bool promoValid = false;
   bool promoChecking = false;
@@ -2018,6 +2028,7 @@ class AppState extends ChangeNotifier {
   /// Tells the passenger now whether the code works. Booking checks it again.
   Future<void> checkPromo() async {
     final code = promoCode.trim();
+    final service = _serviceCode;
     if (code.isEmpty || promoChecking) return;
     promoChecking = true;
     promoMessage = null;
@@ -2028,7 +2039,10 @@ class AppState extends ChangeNotifier {
       message = 'Sign in to check this code';
     } else {
       try {
-        final promo = await api.marketplace.checkPromo(code);
+        final promo = await api.marketplace.checkPromo(
+          code,
+          serviceType: service,
+        );
         final pct = promo['percentOff'] as num?;
         final amount = promo['amountOff'] as num?;
         valid = true;
@@ -2045,7 +2059,7 @@ class AppState extends ChangeNotifier {
       }
     }
     promoChecking = false;
-    if (promoCode.trim() == code) {
+    if (promoCode.trim() == code && _serviceCode == service) {
       promoValid = valid;
       promoMessage = message;
     }
@@ -2345,11 +2359,7 @@ class AppState extends ChangeNotifier {
 
       final pickup = from ?? MockData.places.first;
       final dropoff = to ?? MockData.places[1];
-      final service = switch (serviceType) {
-        ServiceType.perHour => 'PER_HOUR',
-        ServiceType.delivery => 'DELIVERY',
-        ServiceType.ride => 'RIDE',
-      };
+      final service = _serviceCode;
       final needsDropoff =
           serviceType == ServiceType.ride || serviceType == ServiceType.delivery;
       final isPerHour = serviceType == ServiceType.perHour;

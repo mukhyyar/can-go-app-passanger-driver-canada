@@ -147,6 +147,33 @@ void main() {
     });
   });
 
+  testWidgets('a code is checked for the chosen service', (t) async {
+    final asked = <String>[];
+    final s = _state(
+      MockClient((r) async {
+        if (r.url.path != '/promos/check') return _json({}, 404);
+        final service = jsonDecode(r.body)['serviceType'] as String;
+        asked.add(service);
+        return service == 'PER_HOUR'
+            ? _json({'code': 'H', 'percentOff': 10})
+            : _json({
+                'message': 'This promo code is only for hourly bookings',
+              }, 400);
+      }),
+    );
+    await t.pumpAndSettle();
+    s.isAuthenticated = true;
+    s.setPromoCode('H');
+    await s.checkPromo();
+    expect(s.promoMessage, 'This promo code is only for hourly bookings');
+
+    s.setServiceType(ServiceType.perHour);
+    expect(s.promoMessage, isNull, reason: 'the old answer no longer applies');
+    await s.checkPromo();
+    expect(s.promoValid, isTrue);
+    expect(asked, ['RIDE', 'PER_HOUR']);
+  });
+
   testWidgets('a suspended session tells the person why', (t) async {
     final store = _Tokens();
     final state = AppState(
