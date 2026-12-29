@@ -41,9 +41,6 @@ export function CreateUserModal({
   const [customPassword, setCustomPassword] = useState('');
   const [phoneVerified, setPhoneVerified] = useState(true);
 
-  // Passenger fields
-  const [isVip, setIsVip] = useState(false);
-
   // Driver fields
   const [approvalStatus, setApprovalStatus] = useState<'APPROVED' | 'PENDING_KYC' | 'IN_REVIEW' | 'ACTION_REQUIRED'>('APPROVED');
   const [isActivated, setIsActivated] = useState(true);
@@ -98,9 +95,7 @@ export function CreateUserModal({
         isTestAccount: canCreateTest && isTestAccount,
       };
 
-      if (role === 'PASSENGER') {
-        payload.isVip = isVip;
-      } else {
+      if (role !== 'PASSENGER') {
         payload.approvalStatus = approvalStatus;
         payload.isActivated = isActivated;
         payload.baseLocation = baseLocation.trim() || undefined;
@@ -438,26 +433,7 @@ export function CreateUserModal({
             </div>
 
             {/* Role-Specific Sections */}
-            {role === 'PASSENGER' ? (
-              <div className="panel" style={{ padding: 12 }}>
-                <span className="label-xs muted" style={{ display: 'block', marginBottom: 8 }}>
-                  Passenger Preferences
-                </span>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={isVip}
-                    onChange={(e) => setIsVip(e.target.checked)}
-                  />
-                  <span>
-                    <strong>VIP Passenger Status</strong>
-                    <span className="muted" style={{ display: 'block', fontSize: 11 }}>
-                      Grants priority booking and VIP badge in admin and mobile apps
-                    </span>
-                  </span>
-                </label>
-              </div>
-            ) : (
+            {role === 'PASSENGER' ? null : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {/* Driver KYC and Status */}
                 <div className="panel" style={{ padding: 12 }}>

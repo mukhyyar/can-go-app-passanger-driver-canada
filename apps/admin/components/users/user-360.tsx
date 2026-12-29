@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { api, hasPermission } from '../../lib/api';
+import { serviceLabel } from '../../lib/fare';
 import { useAuth } from '../../lib/auth';
 import { useToast } from '../toast';
 import { Chip, EmptyState, money, statusTone, when } from '../ui';
@@ -213,14 +214,14 @@ export function User360Workspace() {
     }
   }
 
-  async function toggleVip() {
+  async function removeVip() {
     if (!pax.id) return;
     try {
       await api(`/admin/passengers/${pax.id}/vip`, {
         method: 'POST',
-        body: JSON.stringify({ isVip: !pax.isVip }),
+        body: JSON.stringify({ isVip: false }),
       });
-      toast.push(pax.isVip ? 'VIP removed' : 'Marked VIP');
+      toast.push('VIP removed');
       await load();
     } catch (e) {
       toast.push(e instanceof Error ? e.message : String(e), 'bad');
@@ -411,15 +412,15 @@ export function User360Workspace() {
           <KycActionMenu label="More" align="right">
             {(close) => (
               <>
-                {canVip && pax.id ? (
+                {canVip && pax.id && pax.isVip ? (
                   <button
                     type="button"
                     onClick={() => {
-                      void toggleVip();
+                      void removeVip();
                       close();
                     }}
                   >
-                    {pax.isVip ? 'Remove VIP' : 'Make VIP'}
+                    Remove VIP
                   </button>
                 ) : null}
                 {canRisk ? (
@@ -957,7 +958,7 @@ function RidesTab({
                     → {String(r.toLabel || '—')}
                   </div>
                 </td>
-                <td>{String(r.serviceType || '—')}</td>
+                <td>{r.serviceType ? serviceLabel(String(r.serviceType)) : '—'}</td>
                 <td>{money(Number(r.fare || 0), String(r.currency || 'CAD'))}</td>
                 <td>{String(r.offerCount ?? '—')}</td>
                 <td>
@@ -983,7 +984,7 @@ function RidesTab({
             </div>
             <div className="user360-ride-card-meta">
               <span><strong>Fare:</strong> {money(Number(r.fare || 0), String(r.currency || 'CAD'))}</span>
-              <span><strong>Service:</strong> {String(r.serviceType || '—')}</span>
+              <span><strong>Service:</strong> {r.serviceType ? serviceLabel(String(r.serviceType)) : '—'}</span>
               <span><strong>Offers:</strong> {String(r.offerCount ?? '—')}</span>
               <span><strong>Pickup:</strong> {when((r.pickupAt as string) || null)}</span>
               <span><strong>Created:</strong> {when(r.createdAt as string)}</span>

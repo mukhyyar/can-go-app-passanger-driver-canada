@@ -50,13 +50,15 @@ export default function Page() {
     });
   }
 
-  async function bulkSetVip(
+  async function bulkRemoveVip(
     rows: Record<string, unknown>[],
-    isVip: boolean,
     helpers: DataGridBulkHelpers,
   ) {
-    const profileIds = rows.map((r) => String(r.id ?? '')).filter(Boolean);
-    if (!profileIds.length) return;
+    const profileIds = rows.filter((r) => r.isVip).map((r) => String(r.id ?? '')).filter(Boolean);
+    if (!profileIds.length) {
+      toast.push('None of the selected passengers is a VIP');
+      return;
+    }
     setBulkBusy(true);
     let ok = 0;
     let failed = 0;
@@ -64,7 +66,7 @@ export default function Page() {
       try {
         await api(`/admin/passengers/${id}/vip`, {
           method: 'POST',
-          body: JSON.stringify({ isVip }),
+          body: JSON.stringify({ isVip: false }),
         });
         ok += 1;
       } catch {
@@ -75,7 +77,7 @@ export default function Page() {
     toast.push(
       failed
         ? `VIP update: ${ok} updated, ${failed} failed`
-        : `${isVip ? 'Marked VIP' : 'Removed VIP'}: ${ok} passenger(s)`,
+        : `Removed VIP: ${ok} passenger(s)`,
       failed ? 'bad' : 'ok',
     );
     helpers.clearSelection();
@@ -143,24 +145,14 @@ export default function Page() {
         bulkActions={(selectedRows, helpers) => (
           <>
             {canVip && (
-              <>
-                <button
-                  type="button"
-                  className="btn sm"
-                  disabled={bulkBusy}
-                  onClick={() => void bulkSetVip(selectedRows, true, helpers)}
-                >
-                  Make VIP
-                </button>
-                <button
-                  type="button"
-                  className="btn ghost sm"
-                  disabled={bulkBusy}
-                  onClick={() => void bulkSetVip(selectedRows, false, helpers)}
-                >
-                  Remove VIP
-                </button>
-              </>
+              <button
+                type="button"
+                className="btn ghost sm"
+                disabled={bulkBusy}
+                onClick={() => void bulkRemoveVip(selectedRows, helpers)}
+              >
+                Remove VIP
+              </button>
             )}
             {canRisk && (
               <button

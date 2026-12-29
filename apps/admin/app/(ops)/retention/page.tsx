@@ -8,8 +8,6 @@ import { useAuth } from '../../../lib/auth';
 
 type Growth = {
   passengers: { total: number; rode: number; returned: number; repeatRate: number };
-  vip: { active: number; share: number };
-  referrals: { count: number; credit: number };
   promos: Array<{
     id: string;
     code: string;
@@ -39,8 +37,6 @@ export default function Page() {
       value: `${data.passengers.repeatRate}%`,
       note: `${data.passengers.returned} of ${data.passengers.rode} riders took 2 or more rides`,
     },
-    { label: 'VIP passengers', value: data.vip.active, note: `${data.vip.share}% of all passengers` },
-    { label: 'Referrals used', value: data.referrals.count, note: `${money(data.referrals.credit)} credit given` },
   ];
 
   return (

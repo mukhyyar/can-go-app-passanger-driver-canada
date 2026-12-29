@@ -11,7 +11,6 @@ const ITEMS = [
   { key: 'slaBreached', label: 'Support cases past SLA', href: '/cases?queue=sla', permission: 'cases.view', tone: 'bad' },
   { key: 'failedPayments', label: 'Failed payments (all time)', href: '/payments', permission: 'payments.view', tone: 'bad' },
   { key: 'ratingsReview', label: 'Ratings awaiting review', href: '/ratings', permission: 'ratings.view', tone: 'info' },
-  { key: 'vipPending', label: 'VIP requests', href: '/vip', permission: 'users.vip', tone: 'info' },
 ] as const;
 
 /** Queues an admin has to act on. Not affected by the dashboard filters. */

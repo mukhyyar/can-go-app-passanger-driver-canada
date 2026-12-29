@@ -132,8 +132,8 @@ export const NAV: NavGroup[] = [
     id: 'growth',
     label: 'Growth',
     items: [
-      page('Referrals', '/referrals', 'dashboard.view'),
-      page('VIP', '/vip', 'users.vip'),
+      // Referrals (/referrals) and VIP (/vip) stay hidden until the apps support
+      // them. next.config.js redirects both addresses in the meantime.
       page('Retention', '/retention', 'dashboard.view'),
     ],
   },
