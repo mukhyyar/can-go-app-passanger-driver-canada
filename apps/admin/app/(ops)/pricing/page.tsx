@@ -32,7 +32,7 @@ export default function PricingPage() {
       <p className="muted" style={{ fontSize: 13 }}>
         Each driver&apos;s bid limits, commission and tax come from the category of the vehicle they
         bid with. Changes apply to new requests only. Commission is deducted from the driver; the
-        passenger marketplace fee is fixed at 20%. Driver app previews assume 20% commission.
+        passenger marketplace fee is fixed at 20%. The driver app shows this commission from version 1.0.2; older versions show 20%.
       </p>
       {!canEdit && <p className="muted">Read-only — pricing.edit required to save.</p>}
 

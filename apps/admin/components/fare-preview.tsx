@@ -45,6 +45,13 @@ export function FarePreview({ rule }: { rule: FarePayload }) {
             Guidance <strong>{money(result.guidance, rule.currency)}</strong>, bids allowed{' '}
             {money(result.minBid, rule.currency)} to {money(result.maxBid, rule.currency)}
           </p>
+          {result.minimumApplies && (
+            <p style={{ margin: '4px 0', color: 'var(--brand)' }}>
+              The rates above give {money(result.fromRates, rule.currency)}, but the minimum fare of{' '}
+              {money(rule.minFare, rule.currency)} is used. Changing the rates has no effect on a trip
+              this short.
+            </p>
+          )}
           <p style={{ margin: '4px 0' }}>
             At a bid equal to guidance: passenger pays{' '}
             <strong>{money(result.passengerTotal, rule.currency)}</strong> (fee{' '}

@@ -45,6 +45,10 @@ class _PassengerAppState extends State<PassengerApp> {
     currentPath: () => _router.state.matchedLocation,
   );
   final _messenger = GlobalKey<ScaffoldMessengerState>();
+  // Prices may have changed in the admin portal while the app was away.
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onResume: _state.loadVehicleCategories,
+  );
 
   void _showAlert(String text, String action, VoidCallback onTap) {
     _messenger.currentState
@@ -69,12 +73,14 @@ class _PassengerAppState extends State<PassengerApp> {
     super.initState();
     _state.syncPushToken = _push.syncToken;
     _push.start();
+    _lifecycle;
   }
 
   @override
   void dispose() {
     _state.syncPushToken = null;
     _push.stop();
+    _lifecycle.dispose();
     super.dispose();
   }
 

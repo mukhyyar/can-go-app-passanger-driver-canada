@@ -156,6 +156,8 @@ class AppState extends ChangeNotifier {
     await _loadPlaceSearchHistory();
     unawaited(loadOAuthConfig());
     unawaited(loadAppStoreLinks());
+    // Also needed when already signed in, or the built-in prices stay on screen.
+    unawaited(loadVehicleCategories());
     ready = true;
     notifyListeners();
   }

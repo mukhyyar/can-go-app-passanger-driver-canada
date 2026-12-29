@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:gt_mock/gt_mock.dart';
@@ -24,6 +26,13 @@ class BookScreen extends StatefulWidget {
 class _BookScreenState extends State<BookScreen> {
   final ScrollController _scrollController = ScrollController();
   ServiceType? _lastServiceType;
+
+  @override
+  void initState() {
+    super.initState();
+    // Show the prices set in the admin portal now, not those at app start.
+    unawaited(context.read<AppState>().loadVehicleCategories());
+  }
 
   @override
   void dispose() {

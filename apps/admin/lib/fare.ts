@@ -89,9 +89,9 @@ export function confirmMessage(p: FarePayload) {
   ];
   if (p.platformCommissionPct !== DEFAULT_COMMISSION_PCT) {
     lines.push(
-      `Driver commission is ${p.platformCommissionPct}%. The current driver app still shows ` +
-        `${DEFAULT_COMMISSION_PCT}% in its earnings previews before a bid, so drivers will see a ` +
-        'different amount from what they are paid until the app is updated.',
+      `Driver commission is ${p.platformCommissionPct}%. Driver app versions before 1.0.2 still show ` +
+        `${DEFAULT_COMMISSION_PCT}% before a bid, so those drivers see a different amount from what ` +
+        'they are paid until they update.',
     );
   }
   if (!p.isActive) lines.push('The rule will be INACTIVE.');
@@ -110,11 +110,14 @@ export function previewFare(
     raw = Math.max(1, trip.hours) * p.perHour;
   }
   const guidance = Math.max(p.minFare, round2(raw));
+  const minimumApplies = p.minFare > round2(raw);
   const fee = round2(guidance * (MARKETPLACE_FEE_PCT / 100));
   const tax = round2(guidance * (p.taxPct / 100));
   const commission = round2(guidance * (p.platformCommissionPct / 100));
   return {
     guidance,
+    fromRates: round2(raw),
+    minimumApplies,
     minBid: round2(guidance * p.minBidMultiplier),
     maxBid: round2(guidance * p.maxBidMultiplier),
     fee,
