@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, hasPermission } from '../../lib/api';
+import { serviceLabel } from '../../lib/fare';
 import { useAuth } from '../../lib/auth';
 import {
   ANALYTICS_TABS,
@@ -268,7 +269,7 @@ export function AnalyticsWorkspace() {
           <div className="row" style={{ marginTop: 8 }}>
             <Select label="City" value={params.get('city')} options={meta?.cities} onChange={(v) => setParam({ city: v, zone: params.get('zone') })} />
             <Select label="Zone" value={params.get('zone')} options={meta?.zones} onChange={(v) => setParam({ zone: v })} />
-            <Select label="Service" value={params.get('serviceType')} options={meta?.serviceTypes} onChange={(v) => setParam({ serviceType: v })} />
+            <Select label="Service" value={params.get('serviceType')} options={meta?.serviceTypes} text={serviceLabel} onChange={(v) => setParam({ serviceType: v })} />
             <Select label="Vehicle" value={params.get('vehicleType')} options={meta?.vehicleClasses} onChange={(v) => setParam({ vehicleType: v })} />
             <Select label="Driver status" value={params.get('driverStatus')} options={meta?.driverStatuses} onChange={(v) => setParam({ driverStatus: v })} />
             <Select label="Passenger" value={params.get('passengerSegment')} options={meta?.passengerSegments} onChange={(v) => setParam({ passengerSegment: v })} />
@@ -359,11 +360,13 @@ function Select({
   label,
   value,
   options,
+  text = (o) => o,
   onChange,
 }: {
   label: string;
   value: string | null;
   options?: string[];
+  text?: (option: string) => string;
   onChange: (v: string | null) => void;
 }) {
   return (
@@ -371,7 +374,7 @@ function Select({
       <option value="">{label}</option>
       {(options ?? []).map((o) => (
         <option key={o} value={o}>
-          {o}
+          {text(o)}
         </option>
       ))}
     </select>

@@ -5,6 +5,7 @@ import { hasPermission } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { CancellationPolicyManager } from '../../../components/cancellation-policy-manager';
 import { FareRulesManager } from '../../../components/fare-rules-manager';
+import { WaitingTimesManager } from '../../../components/waiting-times-manager';
 import { VehicleCategoriesManager } from '../../../components/vehicle-categories-manager';
 
 export default function PricingPage() {
@@ -25,6 +26,9 @@ export default function PricingPage() {
         <a href="#vehicle-categories" className="btn ghost sm" style={{ fontWeight: 700 }}>
           Vehicle Categories
         </a>
+        <a href="#waiting" className="btn ghost sm" style={{ fontWeight: 700 }}>
+          Waiting Time
+        </a>
         <a href="#cancellation" className="btn ghost sm" style={{ fontWeight: 700 }}>
           Cancellation Policy
         </a>
@@ -39,6 +43,8 @@ export default function PricingPage() {
       <FareRulesManager refreshKey={refreshKey} />
 
       <VehicleCategoriesManager onSaved={() => setRefreshKey((k) => k + 1)} />
+
+      <WaitingTimesManager />
 
       <CancellationPolicyManager />
     </div>

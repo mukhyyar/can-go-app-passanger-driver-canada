@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api } from '../../../../lib/api';
+import { serviceLabel } from '../../../../lib/fare';
 import { Chip, money, when } from '../../../../components/ui';
 import { DataGrid } from '../../../../components/data-grid';
 import type { GridColumn } from '../../../../lib/grid';
@@ -93,7 +94,7 @@ export default function CommissionPage() {
       key: 'serviceType',
       label: 'Service',
       type: 'enum',
-      render: (r) => <Chip>{String(r.serviceType)}</Chip>,
+      render: (r) => <Chip>{serviceLabel(String(r.serviceType))}</Chip>,
     },
     {
       key: 'grossFare',
@@ -220,7 +221,7 @@ export default function CommissionPage() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {data.rules.map((rule) => (
               <Chip key={rule.id} tone="info">
-                {rule.serviceType} · {rule.vehicleClass} · {rule.platformCommissionPct}% comm ·{' '}
+                {serviceLabel(rule.serviceType)} · {rule.vehicleClass} · {rule.platformCommissionPct}% comm ·{' '}
                 {rule.taxPct}% tax
               </Chip>
             ))}

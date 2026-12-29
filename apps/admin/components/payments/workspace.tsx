@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../../lib/api';
+import { serviceLabel } from '../../lib/fare';
 import { shortId } from '../../lib/users';
 import { Chip, Modal, money, statusTone, when } from '../ui';
 import { humanize } from '../../lib/format';
@@ -625,7 +626,7 @@ export function PaymentWorkspace({
                   </div>
                   <div>
                     <dt>Service</dt>
-                    <dd>{ride.serviceType}</dd>
+                    <dd>{serviceLabel(ride.serviceType)}</dd>
                   </div>
                   <div>
                     <dt>Route</dt>

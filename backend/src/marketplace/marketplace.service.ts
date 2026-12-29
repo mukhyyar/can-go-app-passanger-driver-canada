@@ -88,6 +88,7 @@ import {
 import { OfferPresentationService } from './offer-presentation.service';
 import {
   CancellationPolicyService,
+  publicTierKey,
   resolveIncludedWaitingMinutes,
 } from './cancellation-policy.service';
 import { DriverCancellationService } from './driver-cancellation.service';
@@ -95,6 +96,7 @@ import {
   isMaterialRideEdit,
   isPassengerEditableStatus,
 } from './ride-update.logic';
+import { WaitingTimeService } from './waiting-time.service';
 import { validateRideSchedule } from './ride-schedule.logic';
 import { StorageService } from '../storage/storage.service';
 import { sanitizeContentDispositionFilename } from '../drivers/vehicle-photos.util';
@@ -126,6 +128,7 @@ export class MarketplaceService {
     @Inject(MAPS_PROVIDER)
     private readonly maps?: MapsProvider,
     @Optional() private readonly locationStore?: LocationStoreService,
+    @Optional() private readonly waiting?: WaitingTimeService,
   ) {
     this.payTtlMs = loadRideLifecycleConfig().paymentTtlMs;
   }
@@ -154,14 +157,15 @@ export class MarketplaceService {
   // ---------- Passenger rides ----------
 
   /** Whether a code would be accepted at booking. Does not count as a use. */
-  async checkPromo(code: string) {
-    const promo = await this.promos.validate(code, 'CAD');
+  async checkPromo(code: string, serviceType?: string) {
+    const promo = await this.promos.validate(code, 'CAD', serviceType);
     if (!promo) throw new BadRequestException('Enter a promo code');
     return {
       code: promo.code,
       percentOff: promo.percentOff != null ? Number(promo.percentOff) : null,
       amountOff: promo.amountOff != null ? Number(promo.amountOff) : null,
       currency: promo.currency,
+      serviceTypes: promo.serviceTypes,
     };
   }
 
@@ -203,7 +207,11 @@ export class MarketplaceService {
       vip,
     });
 
-    const promo = await this.promos.validate(dto.promoCode, currency);
+    const promo = await this.promos.validate(
+      dto.promoCode,
+      currency,
+      dto.serviceType,
+    );
     const isRoundTrip =
       dto.isRoundTrip === true ||
       String(dto.isRoundTrip).toLowerCase() === 'true' ||
@@ -243,7 +251,7 @@ export class MarketplaceService {
         flight: dto.flight,
         pickupAt,
         createdAt: new Date(),
-        pickupWaitMin: dto.pickupWaitMin,
+        minutes: await this.waiting?.forService(dto.serviceType),
       });
 
     const booker = await this.prisma.user.findUnique({
@@ -1509,7 +1517,7 @@ export class MarketplaceService {
         rideId: ride.id,
         status: ride.status,
         matchedTier: {
-          key: evaluation.tier.tierKey,
+          key: publicTierKey(evaluation.tier.tierKey),
           name: evaluation.tier.name,
           label: evaluation.passengerDisplayLabel,
           terms: evaluation.termsSummary,
@@ -2816,7 +2824,7 @@ export class MarketplaceService {
       paymentMode: 'FULL',
     });
     const publicPolicy = this.cancellationPolicy
-      ? await this.cancellationPolicy.getPublicPolicy()
+      ? await this.cancellationPolicy.getPublicPolicy(ride.serviceType)
       : null;
 
     return {
@@ -2903,7 +2911,7 @@ export class MarketplaceService {
       paymentMode: mode,
     });
     const activePublicPolicy = this.cancellationPolicy
-      ? await this.cancellationPolicy.getPublicPolicy()
+      ? await this.cancellationPolicy.getPublicPolicy(ride.serviceType)
       : null;
 
     return {

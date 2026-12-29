@@ -108,6 +108,10 @@ export class CheckPromoDto {
   @MinLength(1)
   @MaxLength(64)
   code!: string;
+
+  @IsOptional()
+  @IsIn([...MARKETPLACE_SERVICE_TYPES])
+  serviceType?: string;
 }
 
 export class CreateRideDto {

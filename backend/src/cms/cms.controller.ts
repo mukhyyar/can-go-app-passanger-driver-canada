@@ -20,9 +20,12 @@ import {
   Min,
   MinLength,
   Max,
+  IsArray,
+  ArrayUnique,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { UserRole } from '@prisma/client';
+import { OFFERED_SERVICE_TYPES } from '../marketplace/offered-services';
 import { CMS_KINDS } from './cms.defaults';
 import { APP_STORE_LINKS } from './app-store-links';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -98,6 +101,13 @@ class CreatePromoDto {
   @IsOptional()
   @IsString()
   endsAt?: string;
+
+  /** Empty = every service. */
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(OFFERED_SERVICE_TYPES, { each: true })
+  serviceTypes?: string[];
 }
 
 @Controller('cms')

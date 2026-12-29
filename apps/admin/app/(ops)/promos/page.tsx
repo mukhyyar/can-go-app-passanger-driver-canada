@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, hasPermission } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { Chip, Modal, money } from '../../../components/ui';
+import { BOOKABLE_SERVICES, serviceLabel } from '../../../lib/fare';
 import { DataGrid } from '../../../components/data-grid';
 
 type Promo = {
@@ -14,6 +15,8 @@ type Promo = {
   usedCount: number;
   active: boolean;
   endsAt: string | null;
+  /** Empty = every service. */
+  serviceTypes: string[];
 };
 
 const as = (r: Record<string, unknown>) => r as unknown as Promo;
@@ -54,12 +57,40 @@ function KindSelect({ kind, onChange, style }: { kind: Kind; onChange: (k: Kind)
   );
 }
 
+const servicesText = (types?: string[]) => (types?.length ? types.map(serviceLabel).join(', ') : 'All services');
+
+/** All ticked is saved as "every service", so services added later are included. */
+const servicesToSave = (picked: string[]) => (picked.length === BOOKABLE_SERVICES.length ? [] : picked);
+
+function ServicePicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  return (
+    <span className="row" style={{ gap: 10 }} role="group" aria-label="Works for">
+      {BOOKABLE_SERVICES.map((s) => (
+        <label key={s.value} style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 13 }}>
+          <input
+            type="checkbox"
+            checked={value.includes(s.value)}
+            onChange={(e) =>
+              onChange(e.target.checked ? [...value, s.value] : value.filter((v) => v !== s.value))
+            }
+          />
+          {s.label}
+        </label>
+      ))}
+    </span>
+  );
+}
+
+const ALL_SERVICES = BOOKABLE_SERVICES.map((s) => s.value);
+const NO_SERVICE = 'Choose at least one service the code works for';
+
 function EditPromo({ promo, onClose, onSaved }: { promo: Promo; onClose: () => void; onSaved: () => void }) {
   const [kind, setKind] = useState<Kind>(promo.percentOff != null ? 'percent' : 'amount');
   const isPercent = kind === 'percent';
   const [value, setValue] = useState(String(promo.percentOff ?? promo.amountOff ?? ''));
   const [maxUses, setMaxUses] = useState(promo.maxUses == null ? '' : String(promo.maxUses));
   const [ends, setEnds] = useState(dateInput(promo.endsAt));
+  const [services, setServices] = useState(promo.serviceTypes?.length ? promo.serviceTypes : ALL_SERVICES);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -76,6 +107,10 @@ function EditPromo({ promo, onClose, onSaved }: { promo: Promo; onClose: () => v
       setErr('Maximum uses must be a whole number, or empty for no limit');
       return;
     }
+    if (!services.length) {
+      setErr(NO_SERVICE);
+      return;
+    }
     setBusy(true);
     setErr(null);
     try {
@@ -84,6 +119,7 @@ function EditPromo({ promo, onClose, onSaved }: { promo: Promo; onClose: () => v
         body: JSON.stringify({
           [isPercent ? 'percentOff' : 'amountOff']: n,
           maxUses: limit,
+          serviceTypes: servicesToSave(services),
           // Unchanged dates are left out, so their exact time is kept.
           ...(ends === dateInput(promo.endsAt)
             ? {}
@@ -119,6 +155,10 @@ function EditPromo({ promo, onClose, onSaved }: { promo: Promo; onClose: () => v
           <span className="label-xs muted">Last day (empty = no end date)</span>
           <input className="field" type="date" value={ends} onChange={(e) => setEnds(e.target.value)} />
         </label>
+        <div style={{ marginTop: 4 }}>
+          <span className="label-xs muted" style={{ display: 'block' }}>Works for</span>
+          <ServicePicker value={services} onChange={setServices} />
+        </div>
         {err && <p className="err">{err}</p>}
         <div className="row" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
           <button type="button" className="btn ghost sm" onClick={onClose} disabled={busy}>Cancel</button>
@@ -137,6 +177,7 @@ export default function PromosPage() {
   const [code, setCode] = useState('');
   const [value, setValue] = useState('10');
   const [kind, setKind] = useState<Kind>('percent');
+  const [services, setServices] = useState(ALL_SERVICES);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
@@ -170,12 +211,16 @@ export default function PromosPage() {
       setErr(problem);
       return;
     }
-    const isPercent = kind === 'percent';
-    const warning = isPercent ? lossWarning(n) : '';
-    if (!window.confirm(`Create ${code.trim().toUpperCase()} for ${isPercent ? `${n}%` : money(n)} off the ride fare?${warning && `\n\n${warning}`}`)) {
+    if (!services.length) {
+      setErr(NO_SERVICE);
       return;
     }
-    await run(api('/admin/promos', { method: 'POST', body: JSON.stringify({ code: code.trim(), [isPercent ? 'percentOff' : 'amountOff']: n }) }));
+    const isPercent = kind === 'percent';
+    const warning = isPercent ? lossWarning(n) : '';
+    if (!window.confirm(`Create ${code.trim().toUpperCase()} for ${isPercent ? `${n}%` : money(n)} off the ride fare?\n\nWorks for: ${servicesText(servicesToSave(services))}${warning && `\n\n${warning}`}`)) {
+      return;
+    }
+    await run(api('/admin/promos', { method: 'POST', body: JSON.stringify({ code: code.trim(), [isPercent ? 'percentOff' : 'amountOff']: n, serviceTypes: servicesToSave(services) }) }));
   }
   async function toggle(id: string, active: boolean) {
     await run(api(`/admin/promos/${id}`, { method: 'PATCH', body: JSON.stringify({ active: !active }) }));
@@ -197,6 +242,8 @@ export default function PromosPage() {
       <p className="muted" style={{ fontSize: 13 }}>
         A code takes a percentage or a fixed CA$ amount off the ride fare in the passenger&apos;s total. CAN-RIDE pays
         for it; the driver earns the same. A use is counted when the ride request is created.
+        In passenger app 1.0.2, a code limited to other services is refused when the customer books, not when they
+        enter it.
       </p>
       {err && <p className="error">{err}</p>}
       <DataGrid
@@ -211,6 +258,7 @@ export default function PromosPage() {
             <input className="field" style={{ width: 160, margin: 0 }} placeholder="CODE" value={code} onChange={(e) => setCode(e.target.value)} />
             <input className="field" style={{ width: 80, margin: 0 }} aria-label="Discount" type="number" min={0} step="any" value={value} onChange={(e) => setValue(e.target.value)} />
             <KindSelect kind={kind} onChange={setKind} style={{ width: 100, margin: 0 }} />
+            <ServicePicker value={services} onChange={setServices} />
             <button className="btn sm" onClick={create}>Create</button>
           </div>
         )}
@@ -222,6 +270,7 @@ export default function PromosPage() {
             type: 'text',
             getValue: (r) => (as(r).percentOff != null ? `${as(r).percentOff}% off` : `${money(as(r).amountOff ?? undefined)} off`),
           },
+          { key: 'serviceTypes', label: 'Works for', type: 'text', getValue: (r) => servicesText(as(r).serviceTypes) },
           {
             key: 'active',
             label: 'Status',

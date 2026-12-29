@@ -14,6 +14,11 @@ import {
   computePaymentQuote as computeQuoteUtil,
   parseVehicleName as parseVehicleNameUtil,
 } from './payment-quote.util';
+import {
+  DEFAULT_WAITING_MINUTES,
+  WaitingTimeService,
+  type WaitingMinutes,
+} from './waiting-time.service';
 import { VEHICLE_PHOTO_PRIMARY_ORDER } from '../drivers/vehicle-photos.util';
 
 const OPTION_LABELS: Record<string, string> = {
@@ -52,18 +57,27 @@ export class OfferPresentationService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly storage?: StorageService,
+    @Optional() private readonly waiting?: WaitingTimeService,
   ) {}
 
-  waitingTimePolicy(): WaitingTimePolicy {
-    const airportMin = parsePositiveEnv(
-      process.env.WAITING_TIME_AIRPORT_MIN,
-      60,
+  /** The free waiting time shown on an offer for this ride. */
+  private async waitingTimeForRide(rideId: unknown) {
+    const ride =
+      this.waiting && typeof rideId === 'string'
+        ? await this.prisma.ride.findUnique({
+            where: { id: rideId },
+            select: { serviceType: true },
+          })
+        : null;
+    if (!ride || !this.waiting)
+      return this.waitingTimePolicy(DEFAULT_WAITING_MINUTES);
+    return this.waitingTimePolicy(
+      await this.waiting.forService(ride.serviceType),
     );
-    const railMin = parsePositiveEnv(process.env.WAITING_TIME_RAIL_MIN, 30);
-    const defaultMin = parsePositiveEnv(
-      process.env.WAITING_TIME_DEFAULT_MIN,
-      15,
-    );
+  }
+
+  waitingTimePolicy(minutes: WaitingMinutes): WaitingTimePolicy {
+    const { airportMin, stationMin: railMin, otherMin: defaultMin } = minutes;
     return {
       airportMin,
       railMin,
@@ -523,7 +537,7 @@ export class OfferPresentationService {
         reviews: ratingBlock.reviews,
         priceBreakdown: breakdown,
         passengerTotal,
-        waitingTime: this.waitingTimePolicy(),
+        waitingTime: await this.waitingTimeForRide(offer.rideId),
       },
     };
   }

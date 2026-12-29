@@ -5,6 +5,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { serviceNames } from '../marketplace/offered-services';
 import { PrismaService } from '../prisma/prisma.service';
 import { CMS_KINDS, CMS_SEEDS, type CmsKind } from './cms.defaults';
 
@@ -162,7 +163,11 @@ export class CmsService implements OnModuleInit {
 export class PromoService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async validate(code: string | undefined, currency: string) {
+  async validate(
+    code: string | undefined,
+    currency: string,
+    serviceType?: string,
+  ) {
     if (!code?.trim()) return null;
     const normalized = code.trim().toUpperCase();
     const promo = await this.prisma.promoCode.findUnique({
@@ -184,6 +189,15 @@ export class PromoService {
     if (promo.currency !== currency) {
       throw new BadRequestException('Promo currency mismatch');
     }
+    if (
+      serviceType &&
+      promo.serviceTypes?.length &&
+      !promo.serviceTypes.includes(serviceType)
+    ) {
+      throw new BadRequestException(
+        `This promo code is only for ${serviceNames(promo.serviceTypes)}`,
+      );
+    }
     return promo;
   }
 
@@ -204,6 +218,7 @@ export class PromoService {
       currency?: string;
       maxUses?: number;
       endsAt?: string;
+      serviceTypes?: string[];
     },
   ) {
     if (!data.percentOff && !data.amountOff) {
@@ -226,6 +241,7 @@ export class PromoService {
         currency: data.currency ?? 'CAD',
         maxUses: data.maxUses,
         endsAt: data.endsAt ? new Date(data.endsAt) : undefined,
+        serviceTypes: data.serviceTypes,
       },
     });
     await this.prisma.auditLog.create({

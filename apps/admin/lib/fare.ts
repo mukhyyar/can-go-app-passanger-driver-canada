@@ -1,4 +1,6 @@
 /** Fare-rule helpers mirroring the backend quote and bid math. */
+import { humanize } from './format';
+
 export type FareRow = Record<string, unknown>;
 
 export const DEFAULT_COMMISSION_PCT = 20;
@@ -22,7 +24,7 @@ const SERVICE_FIELDS: Record<string, FareField[]> = {
 };
 
 export function serviceLabel(value: string) {
-  return BOOKABLE_SERVICES.find((s) => s.value === value)?.label ?? value;
+  return BOOKABLE_SERVICES.find((s) => s.value === value)?.label ?? humanize(value);
 }
 
 export function usesField(serviceType: string, field: FareField) {

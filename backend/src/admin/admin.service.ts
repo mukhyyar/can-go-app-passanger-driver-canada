@@ -4207,6 +4207,7 @@ export class AdminOpsService {
         amountOff:
           data.amountOff ?? (data.percentOff != null ? null : undefined),
         maxUses: data.maxUses,
+        serviceTypes: data.serviceTypes,
         endsAt:
           data.endsAt === undefined
             ? undefined

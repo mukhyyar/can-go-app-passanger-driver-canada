@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   AmountRuleType,
   CancellationPolicyTier,
@@ -9,7 +14,12 @@ import {
   RideStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { serviceNames } from './offered-services';
 import { round2 } from './pricing.service';
+import {
+  DEFAULT_WAITING_MINUTES,
+  type WaitingMinutes,
+} from './waiting-time.service';
 
 export interface EvaluatedCancellation {
   tier: CancellationPolicyTier;
@@ -58,8 +68,10 @@ export interface WaitingDetailsResolution {
  * - Train stations: 30 min
  * - Urgent transfers (on-demand / pickup <= 30 min from creation): 5 min
  * - Other places: 15 min
+ * These are the built-in minutes; `minutes` overrides them for one service.
  */
 export function resolveIncludedWaitingDetails(params: {
+  minutes?: WaitingMinutes;
   fromLabel?: string | null;
   flight?: string | null;
   pickupAt?: Date | string | null;
@@ -74,6 +86,7 @@ export function resolveIncludedWaitingDetails(params: {
     };
   }
 
+  const wait = params.minutes ?? DEFAULT_WAITING_MINUTES;
   const from = (params.fromLabel ?? '').toLowerCase();
   const hasFlight = Boolean(params.flight && params.flight.trim().length > 0);
 
@@ -81,8 +94,8 @@ export function resolveIncludedWaitingDetails(params: {
   if (hasFlight) {
     return {
       category: 'FLIGHT',
-      label: 'Flight tracking (delay up to 7h + 60 min wait)',
-      minutes: 60,
+      label: `Flight tracking (delay up to 7h + ${wait.flightMin} min wait)`,
+      minutes: wait.flightMin,
       flightDelayCoverageMaxHours: 7,
     };
   }
@@ -95,8 +108,8 @@ export function resolveIncludedWaitingDetails(params: {
   if (isAirportOrPort) {
     return {
       category: 'AIRPORT_PORT',
-      label: 'Airports and cruise ports (60 min wait)',
-      minutes: 60,
+      label: `Airports and cruise ports (${wait.airportMin} min wait)`,
+      minutes: wait.airportMin,
     };
   }
 
@@ -108,8 +121,8 @@ export function resolveIncludedWaitingDetails(params: {
   if (isTrainStation) {
     return {
       category: 'TRAIN_STATION',
-      label: 'Train stations (30 min wait)',
-      minutes: 30,
+      label: `Train stations (${wait.stationMin} min wait)`,
+      minutes: wait.stationMin,
     };
   }
 
@@ -121,8 +134,8 @@ export function resolveIncludedWaitingDetails(params: {
     if (diffMin >= -5 && diffMin <= 30) {
       return {
         category: 'URGENT',
-        label: 'Urgent transfers (5 min wait)',
-        minutes: 5,
+        label: `Urgent transfers (${wait.urgentMin} min wait)`,
+        minutes: wait.urgentMin,
       };
     }
   }
@@ -130,12 +143,13 @@ export function resolveIncludedWaitingDetails(params: {
   // 5. Other places
   return {
     category: 'OTHER',
-    label: 'Other places (15 min wait)',
-    minutes: 15,
+    label: `Other places (${wait.otherMin} min wait)`,
+    minutes: wait.otherMin,
   };
 }
 
 export function resolveIncludedWaitingMinutes(params: {
+  minutes?: WaitingMinutes;
   fromLabel?: string | null;
   flight?: string | null;
   pickupAt?: Date | string | null;
@@ -143,6 +157,11 @@ export function resolveIncludedWaitingMinutes(params: {
   pickupWaitMin?: number | null;
 }): number {
   return resolveIncludedWaitingDetails(params).minutes;
+}
+
+/** The key a passenger's app gets: without the service prefix of an own tier. */
+export function publicTierKey(tierKey: string): string {
+  return tierKey.slice(tierKey.indexOf(':') + 1);
 }
 
 export const DEFAULT_CANCELLATION_TIERS = [
@@ -249,6 +268,84 @@ export class CancellationPolicyService {
     });
   }
 
+  /** The service's own tiers when it has any, else the shared ones. */
+  private async tiersFor(
+    serviceType: string,
+  ): Promise<CancellationPolicyTier[]> {
+    await this.ensureDefaults();
+    const rows = await this.prisma.cancellationPolicyTier.findMany({
+      where: { serviceType: { in: [serviceType, '*'] } },
+      orderBy: { sortOrder: 'asc' },
+    });
+    const own = rows.filter((t) => t.serviceType === serviceType);
+    return own.length ? own : rows;
+  }
+
+  /** Gives a service its own policy, starting as a copy of the shared one. */
+  async createOwnPolicy(serviceType: string, adminId: string, ip?: string) {
+    const tiers = await this.tiersFor(serviceType);
+    if (tiers.some((t) => t.serviceType === serviceType)) {
+      throw new BadRequestException('This service already has its own policy');
+    }
+    await this.prisma.$transaction([
+      this.prisma.cancellationPolicyTier.createMany({
+        data: tiers.map(
+          ({ id: _id, createdAt: _created, updatedAt: _updated, ...tier }) => ({
+            ...tier,
+            serviceType,
+            tierKey: `${serviceType}:${tier.tierKey}`,
+            updatedByAdminId: adminId,
+          }),
+        ),
+      }),
+      this.audit(adminId, 'CANCELLATION_POLICY_OWN', serviceType, ip),
+    ]);
+    return this.listTiers();
+  }
+
+  /** Puts a service back on the shared policy. */
+  async removeOwnPolicy(serviceType: string, adminId: string, ip?: string) {
+    const before = await this.prisma.cancellationPolicyTier.findMany({
+      where: { serviceType },
+    });
+    if (!before.length) {
+      throw new NotFoundException('This service has no policy of its own');
+    }
+    await this.prisma.$transaction([
+      this.prisma.cancellationPolicyTier.deleteMany({ where: { serviceType } }),
+      this.audit(
+        adminId,
+        'CANCELLATION_POLICY_SHARED',
+        serviceType,
+        ip,
+        before,
+      ),
+    ]);
+    return this.listTiers();
+  }
+
+  private audit(
+    actorId: string,
+    action: string,
+    serviceType: string,
+    ip?: string,
+    before?: unknown,
+  ) {
+    return this.prisma.auditLog.create({
+      data: {
+        actorId,
+        action,
+        resource: 'CancellationPolicy',
+        resourceId: serviceType,
+        ip,
+        before: before
+          ? (JSON.parse(JSON.stringify(before)) as Prisma.InputJsonValue)
+          : undefined,
+        meta: { name: serviceNames([serviceType]) },
+      },
+    });
+  }
+
   /**
    * Update an existing cancellation tier.
    */
@@ -322,12 +419,10 @@ export class CancellationPolicyService {
   /**
    * Public formatted cancellation policy view for client applications (Mobile & Web).
    */
-  async getPublicPolicy(): Promise<CancellationPolicyPublicView> {
-    await this.ensureDefaults();
-    const tiers = await this.prisma.cancellationPolicyTier.findMany({
-      where: { isActive: true },
-      orderBy: { sortOrder: 'asc' },
-    });
+  async getPublicPolicy(
+    serviceType = '*',
+  ): Promise<CancellationPolicyPublicView> {
+    const tiers = (await this.tiersFor(serviceType)).filter((t) => t.isActive);
 
     return {
       code: 'CAN_RIDE_STANDARD',
@@ -335,7 +430,7 @@ export class CancellationPolicyService {
       description:
         'Cancellation fee and eligible refund depend on how far in advance you cancel.',
       tiers: tiers.map((t) => ({
-        tierKey: t.tierKey,
+        tierKey: publicTierKey(t.tierKey),
         name: t.name,
         windowLabel: t.name,
         refundLabel: t.passengerDisplayLabel,
@@ -354,7 +449,6 @@ export class CancellationPolicyService {
     rideId: string,
     cancelledAt = new Date(),
   ): Promise<EvaluatedCancellation> {
-    await this.ensureDefaults();
     const ride = await this.prisma.ride.findUnique({
       where: { id: rideId },
       include: {
@@ -374,10 +468,9 @@ export class CancellationPolicyService {
     });
     if (!ride) throw new NotFoundException('Ride not found');
 
-    const tiers = await this.prisma.cancellationPolicyTier.findMany({
-      where: { isActive: true },
-      orderBy: { sortOrder: 'asc' },
-    });
+    const tiers = (await this.tiersFor(ride.serviceType)).filter(
+      (t) => t.isActive,
+    );
 
     // Check if Driver arrived and waiting period expired
     let driverArrivedAndWaitingExpired = false;
@@ -589,9 +682,9 @@ export class CancellationPolicyService {
     rideFare: number;
     marketplaceFee?: number;
     taxes?: number;
+    serviceType?: string;
   }) {
-    await this.ensureDefaults();
-    const tiers = await this.listTiers();
+    const tiers = await this.tiersFor(input.serviceType ?? '*');
     const rideFare = round2(Number(input.rideFare) || 0);
     const marketplaceFee = round2(
       Number(input.marketplaceFee) ?? round2(rideFare * 0.2),

@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsEmail,
@@ -309,6 +310,13 @@ export class PatchPromoDto {
   @IsOptional()
   @IsISO8601()
   endsAt?: string | null;
+
+  /** Empty = every service. */
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(OFFERED_SERVICE_TYPES, { each: true })
+  serviceTypes?: string[];
 }
 
 export class BroadcastDto {
@@ -445,6 +453,37 @@ export class SimulateCancellationDto {
   @Type(() => Number)
   @IsNumber()
   taxes?: number;
+
+  @IsOptional()
+  @IsIn(['*', ...OFFERED_SERVICE_TYPES])
+  serviceType?: string;
+}
+
+export class WaitingTimeDto {
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  flightMin!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  airportMin!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  stationMin!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  urgentMin!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  otherMin!: number;
 }
 
 export class OverrideCancellationJustificationDto {

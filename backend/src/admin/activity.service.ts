@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { serviceNames } from '../marketplace/offered-services';
 import { driverName } from '../drivers/driver-roster';
 
 export const ACTIVITY_TYPES = {
@@ -56,6 +57,9 @@ const ACTIONS: Record<string, [ActivityType, string]> = {
   PROMO_DELETE: ['pricing', 'deleted {t}'],
   VEHICLE_CATEGORY_UPSERT: ['pricing', 'changed {t}'],
   VEHICLE_CATEGORY_DELETE: ['pricing', 'deleted {t}'],
+  WAITING_TIME_CHANGE: ['pricing', 'changed {t}'],
+  CANCELLATION_POLICY_OWN: ['pricing', 'created {t}'],
+  CANCELLATION_POLICY_SHARED: ['pricing', 'removed {t}'],
 
   'admin.kyc.approve': ['kyc', 'approved the KYC of {t}'],
   'admin.driver.reject_kyc': ['kyc', 'rejected the KYC of {t}'],
@@ -515,6 +519,16 @@ export class ActivityService {
           return {
             label: name('code') ? `promo code ${name('code')}` : 'a promo code',
             href: '/promos',
+          };
+        case 'WaitingTimeRule':
+          return {
+            label: `the free waiting time for ${serviceNames([l.resourceId ?? ''])}`,
+            href: '/pricing',
+          };
+        case 'CancellationPolicy':
+          return {
+            label: `the separate cancellation policy for ${serviceNames([l.resourceId ?? ''])}`,
+            href: '/pricing',
           };
         case 'CatalogItem':
           return {

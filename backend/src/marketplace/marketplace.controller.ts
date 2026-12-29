@@ -59,9 +59,9 @@ export class MarketplaceController {
   ) {}
 
   @Get('marketplace/cancellation-policy')
-  cancellationPolicyPublic() {
+  cancellationPolicyPublic(@Query('serviceType') serviceType?: string) {
     return this.cancellationPolicy
-      ? this.cancellationPolicy.getPublicPolicy()
+      ? this.cancellationPolicy.getPublicPolicy(serviceType)
       : { code: 'STANDARD', title: 'Cancellation Terms', tiers: [] };
   }
 
@@ -90,7 +90,7 @@ export class MarketplaceController {
   @Roles(UserRole.PASSENGER)
   @Throttle({ default: { limit: 15, ttl: 60000 } })
   checkPromo(@Body() dto: CheckPromoDto) {
-    return this.marketplace.checkPromo(dto.code);
+    return this.marketplace.checkPromo(dto.code, dto.serviceType);
   }
 
   @Post('rides')

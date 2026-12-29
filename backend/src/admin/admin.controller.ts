@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream';
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -33,6 +34,8 @@ import { MoneyRedactionInterceptor } from './money-redaction';
 import { TemporaryAccessService } from '../auth/temporary-access.service';
 import { DriverWalletService } from '../wallet/driver-wallet.service';
 import { CancellationPolicyService } from '../marketplace/cancellation-policy.service';
+import { OFFERED_SERVICE_TYPES } from '../marketplace/offered-services';
+import { WaitingTimeService } from '../marketplace/waiting-time.service';
 import { DriverCancellationService } from '../marketplace/driver-cancellation.service';
 import {
   AdminCreateUserDto,
@@ -56,6 +59,7 @@ import {
   AdminUpdateZoneDto,
   UpdateCancellationPolicyTierDto,
   SimulateCancellationDto,
+  WaitingTimeDto,
   OverrideCancellationJustificationDto,
   IssueDriverWarningDto,
   UpdateProviderReasonDto,
@@ -77,7 +81,15 @@ export class AdminOpsController {
     private readonly driverCancellationService?: DriverCancellationService,
     @Optional()
     private readonly temporaryAccess?: TemporaryAccessService,
+    @Optional()
+    private readonly waiting?: WaitingTimeService,
   ) {}
+
+  private assertOffered(serviceType: string) {
+    if (!OFFERED_SERVICE_TYPES.includes(serviceType)) {
+      throw new BadRequestException('Unknown service');
+    }
+  }
 
   @Get('dashboard/kpis')
   @UseInterceptors(MoneyRedactionInterceptor)
@@ -680,6 +692,55 @@ export class AdminOpsController {
   @RequirePermission('pricing.view')
   simulateCancellation(@Body() dto: SimulateCancellationDto) {
     return this.cancellationPolicyService?.simulate(dto);
+  }
+
+  /** Own policy for one service, starting as a copy of the shared one. */
+  @Post('cancellation-policy/services/:serviceType')
+  @RequirePermission('pricing.edit')
+  createOwnCancellationPolicy(
+    @CurrentUser() user: AuthUser,
+    @Param('serviceType') serviceType: string,
+    @Req() req: { ip?: string },
+  ) {
+    this.assertOffered(serviceType);
+    return this.cancellationPolicyService?.createOwnPolicy(
+      serviceType,
+      user.id,
+      req.ip,
+    );
+  }
+
+  @Delete('cancellation-policy/services/:serviceType')
+  @RequirePermission('pricing.edit')
+  removeOwnCancellationPolicy(
+    @CurrentUser() user: AuthUser,
+    @Param('serviceType') serviceType: string,
+    @Req() req: { ip?: string },
+  ) {
+    this.assertOffered(serviceType);
+    return this.cancellationPolicyService?.removeOwnPolicy(
+      serviceType,
+      user.id,
+      req.ip,
+    );
+  }
+
+  @Get('waiting-times')
+  @RequirePermission('pricing.view')
+  waitingTimes() {
+    return this.waiting?.list() ?? [];
+  }
+
+  @Put('waiting-times/:serviceType')
+  @RequirePermission('pricing.edit')
+  saveWaitingTimes(
+    @CurrentUser() user: AuthUser,
+    @Param('serviceType') serviceType: string,
+    @Body() dto: WaitingTimeDto,
+    @Req() req: { ip?: string },
+  ) {
+    this.assertOffered(serviceType);
+    return this.waiting?.save(user.id, serviceType, dto, req.ip);
   }
 
   @Get('driver-cancellations/report')

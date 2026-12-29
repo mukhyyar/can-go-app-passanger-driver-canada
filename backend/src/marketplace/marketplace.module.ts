@@ -11,6 +11,7 @@ import { MarketplaceScheduler } from './marketplace.scheduler';
 import { RideLifecycleService } from './ride-lifecycle.service';
 import { OfferPresentationService } from './offer-presentation.service';
 import { CancellationPolicyService } from './cancellation-policy.service';
+import { WaitingTimeService } from './waiting-time.service';
 import { DriverCancellationService } from './driver-cancellation.service';
 
 @Module({
@@ -27,6 +28,7 @@ import { DriverCancellationService } from './driver-cancellation.service';
     RideLifecycleService,
     OfferPresentationService,
     CancellationPolicyService,
+    WaitingTimeService,
     DriverCancellationService,
     MarketplaceService,
     MarketplaceScheduler,
@@ -36,6 +38,7 @@ import { DriverCancellationService } from './driver-cancellation.service';
     PricingService,
     RideLifecycleService,
     CancellationPolicyService,
+    WaitingTimeService,
     DriverCancellationService,
   ],
 })

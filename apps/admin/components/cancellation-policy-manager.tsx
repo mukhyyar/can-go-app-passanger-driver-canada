@@ -3,10 +3,14 @@
 import { useEffect, useState } from 'react';
 import { api, hasPermission } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { BOOKABLE_SERVICES, serviceLabel } from '../lib/fare';
+import { Chip } from './ui';
 
 export type CancellationPolicyTierRow = {
   id: string;
   tierKey: string;
+  /** '*' = shared by every service without a policy of its own. */
+  serviceType: string;
   name: string;
   windowType: 'HOURS_BEFORE_PICKUP' | 'DRIVER_ARRIVED_WAITING_EXPIRED';
   minHoursBeforePickup: number | null;
@@ -66,6 +70,10 @@ export function CancellationPolicyManager() {
   const canEdit = hasPermission(me?.permissions, 'pricing.edit');
 
   const [tiers, setTiers] = useState<CancellationPolicyTierRow[]>([]);
+  const [service, setService] = useState('*');
+  const [switching, setSwitching] = useState(false);
+  const isOwn = tiers.some((t) => t.serviceType === service);
+  const shown = isOwn ? tiers.filter((t) => t.serviceType === service) : [];
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
@@ -94,11 +102,44 @@ export function CancellationPolicyManager() {
     load();
   }, []);
 
+  function selectService(value: string) {
+    setService(value);
+    setSaveSuccess(null);
+    void runSimulation(tiers, simFare, simFee, simTax, value);
+  }
+
+  async function setOwnPolicy(own: boolean) {
+    const name = serviceLabel(service);
+    if (
+      !own &&
+      !window.confirm(
+        `Delete the separate ${name} cancellation policy?\n\nThe shared policy will apply to every ${name} cancellation from now on, including bookings already made.`,
+      )
+    ) {
+      return;
+    }
+    setSwitching(true);
+    setErr(null);
+    setSaveSuccess(null);
+    try {
+      const rows = await api<CancellationPolicyTierRow[]>(`/admin/cancellation-policy/services/${service}`, {
+        method: own ? 'POST' : 'DELETE',
+      });
+      setTiers(rows);
+      setSaveSuccess(own ? `${name} now has its own policy, a copy of the shared one.` : `${name} uses the shared policy again.`);
+      void runSimulation(rows);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSwitching(false);
+    }
+  }
+
   async function saveTier(tier: CancellationPolicyTierRow) {
     const mismatch = wordingMismatch(tier);
     if (
       !window.confirm(
-        `Apply "${tier.name}" to new cancellations?` +
+        `Apply "${tier.name}" (${service === '*' ? 'shared policy' : serviceLabel(service)}) to new cancellations?` +
           (mismatch ? `\n\n${mismatch}` : ''),
       )
     ) {
@@ -144,6 +185,7 @@ export function CancellationPolicyManager() {
     fare = simFare,
     fee = simFee,
     tax = simTax,
+    forService = service,
   ) {
     setSimulating(true);
     try {
@@ -155,6 +197,7 @@ export function CancellationPolicyManager() {
             rideFare: Number(fare),
             marketplaceFee: Number(fee),
             taxes: Number(tax),
+            serviceType: forService,
           }),
         },
       );
@@ -196,6 +239,36 @@ export function CancellationPolicyManager() {
         </div>
       )}
 
+      <div className="row" style={{ gap: 8, marginBottom: 12, flexWrap: 'wrap' }} role="group" aria-label="Service">
+        {[{ value: '*', label: 'Shared policy' }, ...BOOKABLE_SERVICES].map((s) => (
+          <button
+            key={s.value}
+            type="button"
+            className={`btn sm ${service === s.value ? '' : 'ghost'}`}
+            aria-pressed={service === s.value}
+            onClick={() => selectService(s.value)}
+          >
+            {s.label}
+          </button>
+        ))}
+        {service !== '*' && !loading && (
+          <Chip tone={isOwn ? 'ok' : 'default'}>{isOwn ? 'Own policy' : 'Uses the shared policy'}</Chip>
+        )}
+        {service !== '*' && !loading && canEdit && (
+          <button type="button" className="btn ghost sm" disabled={switching} onClick={() => void setOwnPolicy(!isOwn)}>
+            {isOwn ? 'Go back to the shared policy' : 'Create own policy'}
+          </button>
+        )}
+      </div>
+
+      {!isOwn && !loading && service !== '*' && (
+        <p className="muted" style={{ fontSize: 13.5 }}>
+          {serviceLabel(service)} cancellations follow the shared policy. Create an own policy to set different refunds
+          and driver pay; it starts as a copy, so nothing changes until you edit it.
+        </p>
+      )}
+
+      {shown.length > 0 && (
       <div className="panel" style={{ padding: 0, overflow: 'hidden', border: '1px solid var(--line)' }}>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 13 }}>
@@ -211,7 +284,7 @@ export function CancellationPolicyManager() {
               </tr>
             </thead>
             <tbody>
-              {tiers.map((tier, idx) => {
+              {shown.map((tier, idx) => {
                 const isSaving = savingKey === tier.tierKey;
                 const isNoShow = tier.windowType === 'DRIVER_ARRIVED_WAITING_EXPIRED';
 
@@ -219,7 +292,7 @@ export function CancellationPolicyManager() {
                   <tr
                     key={tier.tierKey}
                     style={{
-                      borderBottom: idx === tiers.length - 1 ? 'none' : '1px solid var(--line)',
+                      borderBottom: idx === shown.length - 1 ? 'none' : '1px solid var(--line)',
                       background: isSaving ? 'rgba(0,0,0,0.02)' : 'transparent',
                     }}
                   >
@@ -229,7 +302,7 @@ export function CancellationPolicyManager() {
                         {tier.name}
                       </div>
                       <span className="mono" style={{ fontSize: 11, background: 'var(--bg)', padding: '2px 6px', borderRadius: 4, color: 'var(--muted)' }}>
-                        {tier.tierKey}
+                        {tier.tierKey.split(':').pop()}
                       </span>
 
                       {!isNoShow ? (
@@ -413,6 +486,7 @@ export function CancellationPolicyManager() {
           </table>
         </div>
       </div>
+      )}
 
       {/* Commercial Policy Simulator / Sandbox */}
       <div className="panel" style={{ marginTop: 24, border: '1px solid var(--line)', background: '#fff' }}>
@@ -422,7 +496,7 @@ export function CancellationPolicyManager() {
               Commercial Policy Sandbox & Breakdown Simulator
             </h3>
             <p style={{ margin: '4px 0 0', color: 'var(--muted)', fontSize: 12.5 }}>
-              Test how a sample ride fare is split across all 4 cancellation windows with the current configuration.
+              Test how a sample ride fare is split across all 4 cancellation windows with the saved {service === '*' || !isOwn ? 'shared' : serviceLabel(service)} policy.
             </p>
           </div>
           <button
@@ -501,7 +575,7 @@ export function CancellationPolicyManager() {
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                 <span className="mono" style={{ fontSize: 11, color: 'var(--muted)' }}>
-                  {res.tierKey}
+                  {res.tierKey.split(':').pop()}
                 </span>
                 <span
                   style={{

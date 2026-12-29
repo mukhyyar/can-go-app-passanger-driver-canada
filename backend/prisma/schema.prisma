@@ -790,6 +790,8 @@ model PromoCode {
   maxUses    Int?
   usedCount  Int       @default(0)
   active     Boolean   @default(true)
+  /// Services the code works for. Empty = all.
+  serviceTypes String[] @default([])
   startsAt   DateTime?
   endsAt     DateTime?
   createdAt  DateTime  @default(now())
@@ -1435,7 +1437,10 @@ model CatalogItem {
 /// Passenger cancellation policy tiers (Admin-configurable commercial policy).
 model CancellationPolicyTier {
   id                    String                 @id @default(cuid())
+  /// Shared tiers use plain keys; a service's own tiers are "<SERVICE>:<KEY>".
   tierKey               String                 @unique
+  /// "*" = shared by every service without tiers of its own.
+  serviceType           String                 @default("*")
   name                  String
   windowType            CancellationWindowType @default(HOURS_BEFORE_PICKUP)
   minHoursBeforePickup  Float?
@@ -1454,6 +1459,17 @@ model CancellationPolicyTier {
   updatedAt             DateTime               @updatedAt
 
   @@index([isActive, sortOrder])
+}
+
+/// Free waiting minutes for one service. No row = the built-in minutes.
+model WaitingTimeRule {
+  serviceType String   @id
+  flightMin   Int
+  airportMin  Int
+  stationMin  Int
+  urgentMin   Int
+  otherMin    Int
+  updatedAt   DateTime @updatedAt
 }
 
 /// Configurable structured reasons for Provider (Driver) cancellations.

@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { api, hasPermission } from '../../../../lib/api';
+import { serviceLabel } from '../../../../lib/fare';
+import { RideBookingDetails } from '../../../../components/ride-booking-details';
 import { useAuth } from '../../../../lib/auth';
 import { Chip, money, statusTone, when, Modal } from '../../../../components/ui';
 import { humanize } from '../../../../lib/format';
@@ -50,7 +52,7 @@ export default function RideDetail() {
     <div>
       <h1 className="page-title">{String(ride.publicCode || ride.id)}</h1>
       <p className="page-sub">
-        <Chip tone={statusTone(String(ride.status))}>{String(ride.status)}</Chip> · {String(ride.serviceType)} · {String(ride.fromLabel)} → {String(ride.toLabel ?? '—')}
+        <Chip tone={statusTone(String(ride.status))}>{String(ride.status)}</Chip> · {serviceLabel(String(ride.serviceType))} · {String(ride.fromLabel)} → {String(ride.toLabel ?? '—')}
       </p>
       {err && <p className="err">{err}</p>}
       <div className="row" style={{ marginBottom: 12 }}>
@@ -61,6 +63,7 @@ export default function RideDetail() {
           <button className="btn ghost sm" onClick={() => setRefund(true)}>Issue refund</button>
         )}
       </div>
+      <RideBookingDetails ride={ride} />
       <div className="grid-2">
         <div className="panel">
           <h3>Timeline</h3>
