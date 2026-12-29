@@ -19,7 +19,7 @@ import {
   searchPlaces,
 } from '../lib/places';
 import { useVehicleClasses } from '../lib/use-vehicle-classes';
-import { DEFAULT_VEHICLE_IDS, VEHICLE_CLASSES } from '../lib/vehicles';
+import { DEFAULT_VEHICLE_IDS } from '../lib/vehicles';
 import type { ChildSeats, Place, Ride, ServiceType } from '../lib/types';
 import { useAuth } from './auth-provider';
 import { AuthModal } from './auth-modal';
@@ -39,7 +39,7 @@ export function BookingPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { token } = useAuth();
-  const vehicleClasses = useVehicleClasses();
+  const { classes: vehicleClasses, loading: vehiclesLoading } = useVehicleClasses();
   const [authOpen, setAuthOpen] = useState(false);
 
   const [service, setService] = useState<ServiceType>('RIDE');
@@ -74,7 +74,7 @@ export function BookingPage() {
       setService(mode);
     }
     const cls = searchParams.get('class');
-    if (cls && VEHICLE_CLASSES.some((v) => v.id === cls)) {
+    if (cls) {
       setVehicleIds([cls]);
     }
     const fromText = searchParams.get('from');
@@ -96,6 +96,15 @@ export function BookingPage() {
     // Landing hero only needs an initial hydrate.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Drop a chosen class that is no longer offered in the admin portal.
+  useEffect(() => {
+    if (vehiclesLoading) return;
+    setVehicleIds((prev) => {
+      const kept = prev.filter((id) => vehicleClasses.some((v) => v.id === id));
+      return kept.length === prev.length ? prev : kept;
+    });
+  }, [vehicleClasses, vehiclesLoading]);
 
   const showTo =
     service === 'RIDE' || service === 'DELIVERY' || (service === 'PER_HOUR' && perHourHasEnd);
@@ -329,7 +338,7 @@ export function BookingPage() {
                     : 'Select your preferred category — all eligible drivers can submit offers'}
                 </small>
               </div>
-              <div className="vehicle-grid">
+              <div className={vehiclesLoading ? 'vehicle-grid vehicles-loading' : 'vehicle-grid'}>
                 {vehicleClasses.map((vc) => {
                   const on = vehicleIds.includes(vc.id);
                   return (
@@ -341,7 +350,7 @@ export function BookingPage() {
                       aria-pressed={on}
                     >
                       {on && <span className="vcard-check">✓</span>}
-                      <VehiclePhoto id={vc.id} name={vc.name} />
+                      <VehiclePhoto vehicle={vc} />
                       <b>{vc.name}</b>
                       <em>{vc.fromPrice}</em>
                     </button>

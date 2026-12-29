@@ -1,130 +1,78 @@
-export type VehicleKind = 'sedan' | 'suv' | 'van' | 'minibus' | 'bus';
-
+/** A vehicle category as set in the admin portal (Fare Rules → Vehicle Categories). */
 export type VehicleClass = {
   id: string;
   name: string;
   fromPrice: string;
-  kind: VehicleKind;
-  seats: number;
-  seatsRange?: string;
-  bags: number;
-  isLuxury?: boolean;
-  blurb: string;
+  passengerSeats: number;
+  seatsRange: string | null;
+  imageAsset: string;
 };
 
-/** Mirrors mobile `MockData.vehicleClasses` (order, names, icons, capacity). */
-export const VEHICLE_CLASSES: VehicleClass[] = [
-  {
-    id: 'economy',
-    name: 'Economy',
-    fromPrice: 'from CA$22',
-    kind: 'sedan',
-    seats: 4,
-    bags: 2,
-    blurb: 'Everyday sedan for airport runs and city hops',
-  },
-  {
-    id: 'comfort',
-    name: 'Comfort',
-    fromPrice: 'from CA$35',
-    kind: 'sedan',
-    seats: 4,
-    bags: 2,
-    blurb: 'Roomier sedan with extra ride comfort',
-  },
-  {
-    id: 'suv_xl',
-    name: 'SUV (XL)',
-    fromPrice: 'from CA$55',
-    kind: 'suv',
-    seats: 8,
-    seatsRange: '7 - 8',
-    bags: 4,
-    blurb: 'Extra-large SUV for family trips and luggage',
-  },
-  {
-    id: 'van',
-    name: 'Minivan (XXL)',
-    fromPrice: 'from CA$85',
-    kind: 'van',
-    seats: 8,
-    seatsRange: '7 - 8',
-    bags: 6,
-    blurb: 'Family and group transfers with room to spare',
-  },
-  {
-    id: 'minibus',
-    name: 'Mini bus',
-    fromPrice: 'from CA$110',
-    kind: 'minibus',
-    seats: 25,
-    seatsRange: '12 - 25',
-    bags: 10,
-    blurb: 'Crews, tours, and larger parties',
-  },
-  {
-    id: 'premium',
-    name: 'Premium',
-    fromPrice: 'from CA$95',
-    kind: 'sedan',
-    seats: 4,
-    bags: 2,
-    isLuxury: true,
-    blurb: 'Flagship sedan with extra space and finish',
-  },
-  {
-    id: 'suv',
-    name: 'Black SUV',
-    fromPrice: 'from CA$75',
-    kind: 'suv',
-    seats: 6,
-    bags: 4,
-    isLuxury: true,
-    blurb: 'Executive all-weather SUV with extra luggage space',
-  },
+function builtIn(
+  id: string,
+  name: string,
+  price: number,
+  passengerSeats: number,
+  seatsRange: string | null = null,
+  image = id,
+): VehicleClass {
+  return {
+    id,
+    name,
+    fromPrice: `from CA$${price}`,
+    passengerSeats,
+    seatsRange,
+    imageAsset: `assets/vehicles/${image}.png`,
+  };
+}
+
+/**
+ * Shown only when the server cannot be reached. The real list comes from the
+ * admin portal; this copy matches the backend's DEFAULT_VEHICLE_CATEGORIES.
+ */
+export const FALLBACK_VEHICLE_CLASSES: VehicleClass[] = [
+  builtIn('economy', 'Economy', 22, 4),
+  builtIn('comfort', 'Comfort', 35, 4),
+  builtIn('suv_xl', 'SUV (XL)', 55, 8, '7 - 8'),
+  builtIn('van', '7-Seater / Minivan', 85, 8, '7 - 8'),
+  builtIn('minibus', 'Mini bus', 110, 25, '12 - 25'),
+  builtIn('premium', 'Premium', 65, 4),
+  builtIn('suv', 'SUV', 75, 6),
+  builtIn('luxury', 'Luxury Vehicle', 95, 4, null, 'premium'),
 ];
 
 /** Book starts with no class selected — passenger chooses. */
 export const DEFAULT_VEHICLE_IDS: string[] = [];
 
-export function vehicleImage(id: string) {
-  const key = id.trim().toLowerCase();
-  if (!key) return '/vehicles/economy.png';
-  for (const vc of VEHICLE_CLASSES) {
-    if (vc.id === key || vc.name.toLowerCase() === key) {
-      return `/vehicles/${vc.id}.png`;
-    }
-  }
-  if (key === 'sedan' || key.includes('sedan')) return '/vehicles/premium.png';
-  if (
-    key === 'suv_xl' ||
-    key === 'suv (xl)' ||
-    key === 'suv xl' ||
-    key.includes('suv_xl')
-  ) {
-    return '/vehicles/suv_xl.png';
-  }
-  if (key.includes('suv')) return '/vehicles/suv.png';
-  if (
-    key === 'van' ||
-    key === 'minivan' ||
-    key === 'minivan (xxl)' ||
-    key === 'mini van' ||
-    key.includes('van')
-  ) {
-    return '/vehicles/van.png';
-  }
-  if (key === 'minibus' || key === 'mini bus' || key.includes('bus')) {
-    return '/vehicles/minibus.png';
-  }
-  if (key === 'business') return '/vehicles/business.png';
-  if (key === 'vip' || key.includes('vip')) return '/vehicles/vip.png';
-  if (key.includes('comfort')) return '/vehicles/comfort.png';
-  if (key.includes('economy') || key.includes('standard')) {
-    return '/vehicles/economy.png';
-  }
-  if (key.includes('premium') || key.includes('luxury')) {
-    return '/vehicles/premium.png';
-  }
-  return '/vehicles/economy.png';
+/** Pictures in public/vehicles, the same set the mobile app ships. */
+const VEHICLE_IMAGES = new Set([
+  'bus',
+  'business',
+  'comfort',
+  'economy',
+  'minibus',
+  'premium',
+  'suv',
+  'suv_xl',
+  'van',
+  'vip',
+]);
+
+/** The picture set in the admin portal, or the closest match by name. */
+export function vehicleClassImage(vc: VehicleClass) {
+  const file = vc.imageAsset.split('/').pop()?.replace('.png', '') ?? '';
+  if (VEHICLE_IMAGES.has(file)) return `/vehicles/${file}.png`;
+  return `/vehicles/${closestImage(vc.name.toLowerCase())}.png`;
+}
+
+/** For categories added in the admin portal that have no picture of their own. */
+function closestImage(name: string) {
+  if (name.includes('suv')) return name.includes('xl') ? 'suv_xl' : 'suv';
+  if (name.includes('van')) return 'van';
+  if (name.includes('bus') && !name.includes('business')) return 'minibus';
+  if (name.includes('business')) return 'business';
+  if (name.includes('vip')) return 'vip';
+  if (name.includes('comfort')) return 'comfort';
+  if (name.includes('premium') || name.includes('luxury')) return 'premium';
+  return 'economy';
 }

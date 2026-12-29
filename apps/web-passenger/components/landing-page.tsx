@@ -10,7 +10,7 @@ import {
   searchPlaces,
 } from '../lib/places';
 import { useVehicleClasses } from '../lib/use-vehicle-classes';
-import { vehicleImage } from '../lib/vehicles';
+import { vehicleClassImage } from '../lib/vehicles';
 import type { Place } from '../lib/types';
 import { AppDownloadSection } from './app-download-section';
 import { AuthModal } from './auth-modal';
@@ -68,7 +68,7 @@ const ROUTES = [
 ];
 
 export function LandingPage() {
-  const vehicleClasses = useVehicleClasses();
+  const { classes: vehicleClasses, loading: vehiclesLoading } = useVehicleClasses();
   const router = useRouter();
   const [authOpen, setAuthOpen] = useState(false);
   const [mode, setMode] = useState<Mode>('RIDE');
@@ -358,9 +358,9 @@ export function LandingPage() {
         <p className="lp-kicker">Fleet</p>
         <h2>Choose your class</h2>
         <p className="lp-lead">
-          From everyday Economy to Black SUV and Mini bus — tap a class to start a request.
+          From everyday cars to SUVs and minibuses — tap a class to start a request.
         </p>
-        <div className="class-row">
+        <div className={vehiclesLoading ? 'class-row vehicles-loading' : 'class-row'}>
           {vehicleClasses.map((vc) => (
             <Link
               key={vc.id}
@@ -368,11 +368,11 @@ export function LandingPage() {
               className="class-card"
             >
               <div className="class-photo">
-                <img src={vehicleImage(vc.id)} alt={`${vc.name} vehicle`} />
+                <img src={vehicleClassImage(vc)} alt={`${vc.name} vehicle`} />
               </div>
               <strong>{vc.name}</strong>
               <span className="class-meta">
-                {vc.seatsRange ?? vc.seats} seats · {vc.fromPrice}
+                {vc.seatsRange ?? vc.passengerSeats} seats · {vc.fromPrice}
               </span>
             </Link>
           ))}

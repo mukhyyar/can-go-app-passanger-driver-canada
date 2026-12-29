@@ -513,6 +513,11 @@ button {
   margin: 0 0 8px;
 }
 
+/* Keeps the space until the vehicle list has loaded. */
+.vehicles-loading {
+  visibility: hidden;
+}
+
 .vcard {
   position: relative;
   border: 1px solid var(--line-strong);

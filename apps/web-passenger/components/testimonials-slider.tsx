@@ -8,7 +8,7 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
-import { VEHICLE_CLASSES } from '../lib/vehicles';
+import { useVehicleClasses } from '../lib/use-vehicle-classes';
 
 const REVIEWS = [
   {
@@ -61,6 +61,7 @@ function initials(name: string) {
 }
 
 export function TestimonialsSlider() {
+  const { classes: vehicleClasses, loading: vehiclesLoading } = useVehicleClasses();
   const labelId = useId();
   const trackRef = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
@@ -256,7 +257,7 @@ export function TestimonialsSlider() {
 
       <div className="stats-row">
         <div>
-          <b>{VEHICLE_CLASSES.length}</b>
+          <b className={vehiclesLoading ? 'vehicles-loading' : undefined}>{vehicleClasses.length}</b>
           <span>Vehicle classes</span>
         </div>
         <div>
