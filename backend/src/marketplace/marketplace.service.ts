@@ -447,8 +447,22 @@ export class MarketplaceService {
       dto.returnFlight !== undefined ? dto.returnFlight : ride.returnFlight;
     const signage = dto.signage !== undefined ? dto.signage : ride.signage;
     const comment = dto.comment !== undefined ? dto.comment : ride.comment;
+    // A new pickup place, flight or time can mean another free waiting time.
+    const waitChanged =
+      fromLabel !== ride.fromLabel ||
+      (flight || null) !== (ride.flight || null) ||
+      pickupAt.getTime() !== ride.pickupAt.getTime();
     const pickupWaitMin =
-      dto.pickupWaitMin !== undefined ? dto.pickupWaitMin : ride.pickupWaitMin;
+      dto.pickupWaitMin ??
+      (waitChanged
+        ? resolveIncludedWaitingMinutes({
+            fromLabel,
+            flight,
+            pickupAt,
+            createdAt: new Date(),
+            minutes: await this.waiting?.forService(ride.serviceType),
+          })
+        : ride.pickupWaitMin);
     const returnWaitMin =
       dto.returnWaitMin !== undefined ? dto.returnWaitMin : ride.returnWaitMin;
 
