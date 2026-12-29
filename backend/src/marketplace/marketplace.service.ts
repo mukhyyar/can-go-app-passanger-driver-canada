@@ -903,6 +903,7 @@ export class MarketplaceService {
     let refundAmount = 0;
     let cancellationFee = 0;
     let providerCompAmount = 0;
+    let driverCredited = false;
     let evaluationLabel = 'Cancellation Policy';
 
     try {
@@ -1056,6 +1057,8 @@ export class MarketplaceService {
             });
           });
         }
+        driverCredited =
+          providerCompAmount > 0.01 && Boolean(ride.assignedDriverId);
       }
     } catch (err) {
       this.logger.error(
@@ -1104,19 +1107,16 @@ export class MarketplaceService {
       status: RideStatus.PASSENGER_CANCELLED,
     });
 
-    if (providerCompAmount > 0.01 && ride.assignedDriverId) {
+    if (driverCredited && ride.assignedDriverId) {
       const driverUser = await this.prisma.driverProfile.findUnique({
         where: { id: ride.assignedDriverId },
         select: { userId: true },
       });
       if (driverUser) {
-        void this.notifications.notifyRideStatus({
-          userIds: [driverUser.userId],
+        void this.notifications.notifyCancellationPay({
+          userId: driverUser.userId,
           rideId,
-          status: RideStatus.PASSENGER_CANCELLED,
-          title: 'Ride cancelled - Compensation credited',
-          body: `Passenger cancelled ride ${ride.id.slice(0, 8)}. CAD $${providerCompAmount.toFixed(2)} has been credited to your wallet (${evaluationLabel}).`,
-          targetRole: ['DRIVER'],
+          amount: providerCompAmount,
         });
       }
     }

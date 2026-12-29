@@ -630,9 +630,12 @@ export class TripService {
       });
     }
 
-    let refundInfo: { refunded: boolean; amount?: number } = {
-      refunded: false,
-    };
+    let refundInfo: {
+      refunded: boolean;
+      amount?: number;
+      fullRefund?: boolean;
+      driverCredit?: number;
+    } = { refunded: false };
     if (
       toStatus === RideStatus.PASSENGER_CANCELLED ||
       toStatus === RideStatus.DRIVER_CANCELLED ||
@@ -667,7 +670,7 @@ export class TripService {
         notifyStatus === RideStatus.NO_SHOW
           ? 'Your ride was recorded as No-Show after the driver waited at the pickup location. No refund is eligible under policy.'
           : isCancelled && refundInfo.refunded && refundInfo.amount
-            ? `Your ride was cancelled. A full refund of CAD $${refundInfo.amount.toFixed(2)} has been processed to your payment method.`
+            ? `Your ride was cancelled. A ${refundInfo.fullRefund ? 'full' : 'partial'} refund of CAD $${refundInfo.amount.toFixed(2)} has been processed to your payment method.`
             : this.bodyFor(notifyStatus, ride.fromLabel);
 
       await this.notifications.notifyRideStatus({
@@ -689,7 +692,7 @@ export class TripService {
     if (driverUserId) {
       const driverBody =
         notifyStatus === RideStatus.NO_SHOW
-          ? 'Passenger No-Show recorded. Provider compensation has been credited to your wallet.'
+          ? 'Passenger No-Show recorded.'
           : this.bodyFor(notifyStatus, ride.fromLabel);
 
       await this.notifications.notifyRideStatus({
@@ -700,6 +703,15 @@ export class TripService {
         body: driverBody,
         targetRole: 'DRIVER',
       });
+
+      if (refundInfo.driverCredit) {
+        await this.notifications.notifyCancellationPay({
+          userId: driverUserId,
+          rideId,
+          amount: refundInfo.driverCredit,
+          noShow: notifyStatus === RideStatus.NO_SHOW,
+        });
+      }
     }
 
     return {
@@ -713,7 +725,15 @@ export class TripService {
     rideId: string,
     cancelledByStatus: RideStatus,
     actorId: string,
-  ): Promise<{ refunded: boolean; amount?: number; refundId?: string }> {
+  ): Promise<{
+    refunded: boolean;
+    amount?: number;
+    refundId?: string;
+    /** True when the passenger got back everything they paid. */
+    fullRefund?: boolean;
+    /** What the driver was credited for the cancelled ride, if anything. */
+    driverCredit?: number;
+  }> {
     try {
       const payment = await this.prisma.payment.findFirst({
         where: {
@@ -815,6 +835,11 @@ export class TripService {
         refundRequesterId = anyUser?.id ?? actorId;
       }
 
+      const driverCredit =
+        providerCompAmount > 0.01 && ride?.assignedDriverId
+          ? providerCompAmount
+          : undefined;
+
       await this.prisma.$transaction(async (tx) => {
         const isFull = Math.abs(refundAmount - remaining) < 0.01;
         if (refundAmount > 0.01) {
@@ -877,14 +902,13 @@ export class TripService {
           });
         }
 
-        // Credit driver compensation if applicable
-        if (providerCompAmount > 0.01 && ride?.assignedDriverId) {
+        if (driverCredit && ride?.assignedDriverId) {
           await tx.driverWalletEntry.create({
             data: {
               driverId: ride.assignedDriverId,
               type: WalletEntryType.ADJUSTMENT,
               direction: WalletDirection.CREDIT,
-              amount: providerCompAmount,
+              amount: driverCredit,
               currency: payment.currency,
               status: WalletEntryStatus.POSTED,
               rideId: ride.id,
@@ -903,6 +927,8 @@ export class TripService {
         refunded: gatewayStatus !== 'failed',
         amount: refundAmount,
         refundId: gatewayRefundId,
+        fullRefund: paymentAmount - refundAmount < 0.01,
+        driverCredit,
       };
     } catch (err) {
       this.logger.error(

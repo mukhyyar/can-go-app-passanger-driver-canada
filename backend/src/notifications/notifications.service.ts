@@ -509,6 +509,36 @@ export class NotificationsService {
     return results;
   }
 
+  /**
+   * Tells the driver that a cancelled or no-show ride paid into their wallet.
+   * The data names no rideId on purpose: the driver app then treats it as an
+   * account notice, which it shows on any screen and also while offline.
+   */
+  async notifyCancellationPay(input: {
+    userId: string;
+    rideId: string;
+    amount: number;
+    noShow?: boolean;
+  }) {
+    const cause = input.noShow ? 'Passenger no-show on' : 'Passenger cancelled';
+    return this.sendToUser({
+      userId: input.userId,
+      title: input.noShow
+        ? 'No-show payment received'
+        : 'Cancellation payment received',
+      body: `${cause} ride ${input.rideId.slice(0, 8)}. CAD $${input.amount.toFixed(2)} has been credited to your wallet.`,
+      templateKey: 'wallet.cancellation_pay',
+      eventId: `wallet.cancellation_pay.${input.rideId}`,
+      targetRole: 'DRIVER',
+      data: {
+        type: 'wallet.cancellation_pay',
+        bookingRef: input.rideId,
+        amount: input.amount.toFixed(2),
+        deepLink: '/wallet',
+      },
+    });
+  }
+
   /** Passenger-facing new offer push with structured navigation payload. */
   async notifyNewOffer(input: {
     userId: string;
