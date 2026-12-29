@@ -209,6 +209,11 @@ export class PromoService {
     if (!data.percentOff && !data.amountOff) {
       throw new BadRequestException('percentOff or amountOff required');
     }
+    if (data.percentOff && data.amountOff) {
+      throw new BadRequestException(
+        'Use either a percentage or a fixed amount, not both',
+      );
+    }
     const code = data.code.trim().toUpperCase();
     if (await this.prisma.promoCode.findUnique({ where: { code } })) {
       throw new BadRequestException('That promo code already exists');

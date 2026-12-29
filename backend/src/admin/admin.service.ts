@@ -4192,20 +4192,20 @@ export class AdminOpsService {
   ) {
     const before = await this.prisma.promoCode.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Promo not found');
-    if (
-      (data.percentOff != null && before.percentOff == null) ||
-      (data.amountOff != null && before.amountOff == null)
-    ) {
+    if (data.percentOff != null && data.amountOff != null) {
       throw new BadRequestException(
-        'A code cannot change between a percentage and a fixed amount',
+        'Use either a percentage or a fixed amount, not both',
       );
     }
     const row = await this.prisma.promoCode.update({
       where: { id },
       data: {
         active: data.active ?? undefined,
-        percentOff: data.percentOff ?? undefined,
-        amountOff: data.amountOff ?? undefined,
+        // Setting one kind of discount clears the other.
+        percentOff:
+          data.percentOff ?? (data.amountOff != null ? null : undefined),
+        amountOff:
+          data.amountOff ?? (data.percentOff != null ? null : undefined),
         maxUses: data.maxUses,
         endsAt:
           data.endsAt === undefined

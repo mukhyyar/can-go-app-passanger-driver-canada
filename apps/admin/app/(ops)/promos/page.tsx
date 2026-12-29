@@ -38,8 +38,25 @@ const lossWarning = (percentOff: number) =>
       'is more than the fee and commission combined, so each ride loses money.'
     : '';
 
+type Kind = 'percent' | 'amount';
+
+const valueError = (kind: Kind, n: number) =>
+  kind === 'percent'
+    ? n >= 1 && n <= 100 ? null : 'Percent off must be between 1 and 100'
+    : n >= 0.01 ? null : 'Amount off must be more than 0';
+
+function KindSelect({ kind, onChange, style }: { kind: Kind; onChange: (k: Kind) => void; style?: React.CSSProperties }) {
+  return (
+    <select className="field" style={style} aria-label="Discount type" value={kind} onChange={(e) => onChange(e.target.value as Kind)}>
+      <option value="percent">% off</option>
+      <option value="amount">CA$ off</option>
+    </select>
+  );
+}
+
 function EditPromo({ promo, onClose, onSaved }: { promo: Promo; onClose: () => void; onSaved: () => void }) {
-  const isPercent = promo.percentOff != null;
+  const [kind, setKind] = useState<Kind>(promo.percentOff != null ? 'percent' : 'amount');
+  const isPercent = kind === 'percent';
   const [value, setValue] = useState(String(promo.percentOff ?? promo.amountOff ?? ''));
   const [maxUses, setMaxUses] = useState(promo.maxUses == null ? '' : String(promo.maxUses));
   const [ends, setEnds] = useState(dateInput(promo.endsAt));
@@ -49,8 +66,9 @@ function EditPromo({ promo, onClose, onSaved }: { promo: Promo; onClose: () => v
   async function save(e: FormEvent) {
     e.preventDefault();
     const n = Number(value);
-    if (isPercent ? !(n >= 1 && n <= 100) : !(n > 0)) {
-      setErr(isPercent ? 'Percent off must be between 1 and 100' : 'Amount off must be more than 0');
+    const problem = valueError(kind, n);
+    if (problem) {
+      setErr(problem);
       return;
     }
     const limit = maxUses.trim() ? Number(maxUses) : null;
@@ -85,6 +103,10 @@ function EditPromo({ promo, onClose, onSaved }: { promo: Promo; onClose: () => v
       <form onSubmit={save}>
         <p className="muted">Changes apply to new rides only. Rides already requested keep their discount.</p>
         <label>
+          <span className="label-xs muted">Discount type</span>
+          <KindSelect kind={kind} onChange={setKind} />
+        </label>
+        <label>
           <span className="label-xs muted">{isPercent ? 'Percent off' : 'Amount off (CAD)'}</span>
           <input className="field" type="number" step="any" value={value} onChange={(e) => setValue(e.target.value)} />
         </label>
@@ -113,7 +135,8 @@ export default function PromosPage() {
   const [editing, setEditing] = useState<Promo | null>(null);
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [code, setCode] = useState('');
-  const [pct, setPct] = useState('10');
+  const [value, setValue] = useState('10');
+  const [kind, setKind] = useState<Kind>('percent');
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
@@ -137,20 +160,22 @@ export default function PromosPage() {
     }
   }
   async function create() {
-    const percentOff = Number(pct);
+    const n = Number(value);
     if (!/^[A-Z0-9_-]{3,32}$/i.test(code.trim())) {
       setErr('Code must be 3 to 32 letters, numbers, dashes or underscores');
       return;
     }
-    if (!(percentOff >= 1 && percentOff <= 100)) {
-      setErr('Percent off must be between 1 and 100');
+    const problem = valueError(kind, n);
+    if (problem) {
+      setErr(problem);
       return;
     }
-    const warning = lossWarning(percentOff);
-    if (!window.confirm(`Create ${code.trim().toUpperCase()} for ${percentOff}% off the ride fare?${warning && `\n\n${warning}`}`)) {
+    const isPercent = kind === 'percent';
+    const warning = isPercent ? lossWarning(n) : '';
+    if (!window.confirm(`Create ${code.trim().toUpperCase()} for ${isPercent ? `${n}%` : money(n)} off the ride fare?${warning && `\n\n${warning}`}`)) {
       return;
     }
-    await run(api('/admin/promos', { method: 'POST', body: JSON.stringify({ code: code.trim(), percentOff }) }));
+    await run(api('/admin/promos', { method: 'POST', body: JSON.stringify({ code: code.trim(), [isPercent ? 'percentOff' : 'amountOff']: n }) }));
   }
   async function toggle(id: string, active: boolean) {
     await run(api(`/admin/promos/${id}`, { method: 'PATCH', body: JSON.stringify({ active: !active }) }));
@@ -170,7 +195,7 @@ export default function PromosPage() {
     <div>
       <h1 className="page-title">Promotions</h1>
       <p className="muted" style={{ fontSize: 13 }}>
-        A code takes a percentage off the ride fare in the passenger&apos;s total. CAN-RIDE pays
+        A code takes a percentage or a fixed CA$ amount off the ride fare in the passenger&apos;s total. CAN-RIDE pays
         for it; the driver earns the same. A use is counted when the ride request is created.
       </p>
       {err && <p className="error">{err}</p>}
@@ -184,7 +209,8 @@ export default function PromosPage() {
         toolbar={canEdit && (
           <div className="row">
             <input className="field" style={{ width: 160, margin: 0 }} placeholder="CODE" value={code} onChange={(e) => setCode(e.target.value)} />
-            <input className="field" style={{ width: 80, margin: 0 }} value={pct} onChange={(e) => setPct(e.target.value)} />
+            <input className="field" style={{ width: 80, margin: 0 }} aria-label="Discount" type="number" min={0} step="any" value={value} onChange={(e) => setValue(e.target.value)} />
+            <KindSelect kind={kind} onChange={setKind} style={{ width: 100, margin: 0 }} />
             <button className="btn sm" onClick={create}>Create</button>
           </div>
         )}
@@ -194,7 +220,7 @@ export default function PromosPage() {
             key: 'discount',
             label: 'Discount',
             type: 'text',
-            getValue: (r) => (as(r).percentOff != null ? `${as(r).percentOff}%` : money(as(r).amountOff ?? undefined)),
+            getValue: (r) => (as(r).percentOff != null ? `${as(r).percentOff}% off` : `${money(as(r).amountOff ?? undefined)} off`),
           },
           {
             key: 'active',

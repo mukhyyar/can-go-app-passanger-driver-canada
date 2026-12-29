@@ -47,6 +47,17 @@ describe('promo codes', () => {
     expect(shown.originalTotal - shown.returnDiscountAmount).toBe(205);
   });
 
+  it('takes a fixed amount off as dollars, not as a percentage', () => {
+    const total = (terms: Record<string, unknown>) =>
+      pricing.freezeBid(
+        guidance({ minBid: 10, promo: terms, enquiryDiscountPct: 5 }),
+        50,
+      ).passengerTotal;
+    // 50 + 10 fee - 2.50 enquiry, then 10% (5.00) or $10.00.
+    expect(total({ percentOff: 10, amountOff: null })).toBe(52.5);
+    expect(total({ percentOff: null, amountOff: 10 })).toBe(47.5);
+  });
+
   it('is capped at the ride fare', () => {
     expect(promoDiscountFor({ amountOff: 500 }, 100)).toBe(100);
     expect(promoDiscountFor({ percentOff: 100 }, 100, 15)).toBe(85);

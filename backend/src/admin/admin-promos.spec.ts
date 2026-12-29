@@ -31,16 +31,32 @@ describe('editing and deleting promo codes', () => {
     });
     expect(promoCode.update.mock.calls[0][0].data).toEqual({
       percentOff: 15,
+      amountOff: null,
       maxUses: null,
       endsAt: null,
     });
   });
 
+  it('switches a percentage code to a fixed amount', async () => {
+    const { service, promoCode } = setup(percent);
+    await service.patchPromo('admin', 'p1', { amountOff: 10 });
+    expect(promoCode.update.mock.calls[0][0].data).toEqual({
+      percentOff: null,
+      amountOff: 10,
+    });
+  });
+
+  it('leaves the discount alone when only the status changes', async () => {
+    const { service, promoCode } = setup(percent);
+    await service.patchPromo('admin', 'p1', { active: false });
+    expect(promoCode.update.mock.calls[0][0].data).toEqual({ active: false });
+  });
+
   it('does not mix a percentage with a fixed amount', async () => {
     const { service, promoCode } = setup(percent);
     await expect(
-      service.patchPromo('admin', 'p1', { amountOff: 5 }),
-    ).rejects.toThrow('cannot change');
+      service.patchPromo('admin', 'p1', { percentOff: 5, amountOff: 5 }),
+    ).rejects.toThrow('not both');
     expect(promoCode.update).not.toHaveBeenCalled();
   });
 
