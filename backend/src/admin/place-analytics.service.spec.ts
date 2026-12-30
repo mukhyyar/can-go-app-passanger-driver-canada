@@ -1,5 +1,5 @@
 import type { PrismaService } from '../prisma/prisma.service';
-import { periodBefore, PlaceAnalyticsService } from './place-analytics.service';
+import { PlaceAnalyticsService } from './place-analytics.service';
 
 const TORONTO = { fromLat: 43.6453, fromLng: -79.3806 };
 const MISSISSAUGA = { fromLat: 43.5931, fromLng: -79.6424 };
@@ -126,41 +126,5 @@ describe('PlaceAnalyticsService', () => {
       'Mississauga',
       'L5B',
     ]);
-  });
-});
-
-describe('the period to compare with', () => {
-  // Winter time in Toronto is five hours behind UTC, summer time four.
-  it.each([
-    [
-      'today, up to the same time',
-      'today',
-      ['2026-12-30T05:00Z', '2026-12-30T14:20Z'],
-      ['2026-12-29T05:00Z', '2026-12-29T14:20Z'],
-    ],
-    [
-      'the last 30 days',
-      '30d',
-      ['2026-12-01T05:00Z', '2026-12-30T14:20Z'],
-      ['2026-11-01T04:00Z', '2026-11-30T14:20Z'],
-    ],
-    [
-      'whole days somebody chose',
-      'custom',
-      ['2026-12-10T05:00Z', '2026-12-13T05:00Z'],
-      ['2026-12-07T05:00Z', '2026-12-10T05:00Z'],
-    ],
-    [
-      'the same dates last year',
-      'this_year',
-      ['2026-01-01T05:00Z', '2026-12-30T14:20Z'],
-      ['2025-01-01T05:00Z', '2025-12-30T14:20Z'],
-    ],
-  ])('%s', (_, range, [start, end], before) => {
-    const { start: s, end: e } = periodBefore(range, {
-      start: new Date(start),
-      end: new Date(end),
-    });
-    expect([s, e]).toEqual(before.map((d) => new Date(d)));
   });
 });

@@ -6,19 +6,15 @@ import { asNum } from './admin.util';
 import { changePct, pct, round2 } from './analytics.metrics';
 import {
   CANCELLED,
+  localTime,
   OPEN_REQ,
   PAID_STATUSES,
   type GroupBy,
 } from './analytics.query';
 import {
-  addZonedDays,
-  formatRangeLabel,
-  fromZoned,
   iterateBuckets,
   resolveAnalyticsRange,
   sqlBucketFormat,
-  startOfZonedDay,
-  zonedParts,
   type DateRange,
 } from './analytics.time';
 import {
@@ -74,29 +70,6 @@ function groupByFor(ms: number): GroupBy {
   return ms <= 183 * DAY ? 'week' : 'month';
 }
 
-/**
- * As many days before, up to the same time of day, so that a morning is not
- * compared with the evening before it. This year goes against last year.
- */
-export function periodBefore(range: string, { start, end }: DateRange) {
-  const day = (d: Date) => startOfZonedDay(d, TIMEZONE);
-  const lastDay = day(new Date(end.getTime() - 1));
-  const days = Math.round((lastDay.getTime() - day(start).getTime()) / DAY) + 1;
-  const earlier = (d: Date) => {
-    if (range === 'this_year') {
-      const p = zonedParts(d, TIMEZONE);
-      return fromZoned(p.y - 1, p.m, p.d, p.h, p.min, TIMEZONE);
-    }
-    const time = d.getTime() - day(d).getTime();
-    return new Date(addZonedDays(d, -days, TIMEZONE).getTime() + time);
-  };
-  return { start: earlier(start), end: earlier(end) };
-}
-
-/** "Dec 1 – Dec 30, 2026", or "Dec 30, 2026" for a single day. */
-const label = ({ start, end }: DateRange) =>
-  formatRangeLabel(start, end, TIMEZONE).replace(/^(.+) – \1,/, '$1,');
-
 function countBy<T>(items: T[], key: (item: T) => string): Map<string, number> {
   const out = new Map<string, number>();
   for (const item of items) out.set(key(item), (out.get(key(item)) ?? 0) + 1);
@@ -142,7 +115,6 @@ export class PlaceAnalyticsService {
       timezone: TIMEZONE,
     });
     const { start, end } = range.current;
-    const previous = periodBefore(range.range, range.current);
     const groupBy = groupByFor(end.getTime() - start.getTime());
     const by = PLACE_LEVELS.includes(q.by as PlaceLevel)
       ? (q.by as PlaceLevel)
@@ -150,7 +122,7 @@ export class PlaceAnalyticsService {
 
     const places = canadaPlaces();
     const rows = await this.bookings(
-      previous,
+      range.previous,
       range.current,
       groupBy,
       q.serviceType,
@@ -190,17 +162,15 @@ export class PlaceAnalyticsService {
     if (!q.place && !q.serviceType) {
       const [signups, earlier] = await Promise.all([
         this.signups(start, end),
-        this.signups(previous.start, previous.end),
+        this.signups(range.previous.start, range.previous.end),
       ]);
       kpis.splice(4, 0, kpi('signups', 'Sign-ups', signups, earlier));
     }
 
     return {
       range: {
-        label: label(range.current),
-        previousLabel:
-          label(previous) +
-          (range.range === 'today' ? ' up to the same time' : ''),
+        label: range.currentLabel,
+        previousLabel: range.previousLabel,
       },
       currency: 'CAD',
       by,
@@ -239,12 +209,12 @@ export class PlaceAnalyticsService {
     serviceType?: string,
   ): Promise<Row[]> {
     const { trunc, fmt } = sqlBucketFormat(groupBy);
-    const local = Prisma.sql`(r."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${TIMEZONE})`;
+    const local = localTime('r."createdAt"', TIMEZONE);
     return this.prisma.$queryRaw<Row[]>`
       SELECT
         r."passengerId", r."fromLat", r."fromLng", r."toLat", r."toLng",
         r."status"::text AS status, r."serviceType",
-        r."vehicleClassIds" AS vehicles, NULLIF(r."promoCode", '') AS "promoCode",
+        COALESCE(r."vehicleClassIds", '{}') AS vehicles, NULLIF(r."promoCode", '') AS "promoCode",
         r."createdAt" >= ${start} AS current,
         to_char(date_trunc(${trunc}, ${local}), ${fmt}) AS bucket,
         EXTRACT(DOW FROM ${local})::int AS dow,

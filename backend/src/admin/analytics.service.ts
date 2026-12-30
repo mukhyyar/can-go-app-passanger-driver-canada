@@ -37,6 +37,7 @@ import {
   PAID_STATUSES,
   PENDING_PAY,
   UNFULFILLED,
+  localTime,
   parseAnalyticsQuery,
   rideFilterSql,
   rideWhere,
@@ -1017,7 +1018,6 @@ export class AdminAnalyticsService implements OnModuleDestroy {
   }
 
   private async dailySeries(q: AnalyticsQuery, resolved: ResolvedRange) {
-    const tz = pgTz(resolved.timezone);
     const extra = rideFilterSql(q);
     const { trunc, fmt } = sqlBucketFormat(q.groupBy);
     const rows = await this.prisma.$queryRaw<
@@ -1031,7 +1031,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       }>
     >`
       SELECT
-        to_char(date_trunc(${trunc}, r."createdAt" AT TIME ZONE ${tz}), ${fmt}) AS bucket,
+        to_char(date_trunc(${trunc}, ${localTime('r."createdAt"', resolved.timezone)}), ${fmt}) AS bucket,
         COUNT(*)::int AS rides,
         COUNT(*) FILTER (WHERE r."status" = 'COMPLETED')::int AS completed,
         COALESCE(SUM(COALESCE(p.paid_amount, 0)), 0) AS gmv,
@@ -1498,12 +1498,11 @@ export class AdminAnalyticsService implements OnModuleDestroy {
   }
 
   private async countByHour(q: AnalyticsQuery, resolved: ResolvedRange) {
-    const tz = pgTz(resolved.timezone);
     const extra = rideFilterSql(q);
     const rows = await this.prisma.$queryRaw<
       Array<{ hour: number; n: number }>
     >`
-      SELECT EXTRACT(HOUR FROM r."createdAt" AT TIME ZONE ${tz})::int AS hour, COUNT(*)::int AS n
+      SELECT EXTRACT(HOUR FROM ${localTime('r."createdAt"', resolved.timezone)})::int AS hour, COUNT(*)::int AS n
       FROM "Ride" r
       WHERE r."createdAt" >= ${resolved.current.start} AND r."createdAt" < ${resolved.current.end}
         AND ${extra}
@@ -1541,8 +1540,6 @@ export class AdminAnalyticsService implements OnModuleDestroy {
 
   private async zoneTable(q: AnalyticsQuery, resolved: ResolvedRange) {
     const extra = rideFilterSql(q);
-    const tz = pgTz(resolved.timezone);
-    void tz;
     return this.prisma.$queryRaw<
       Array<{
         zone: string;
@@ -1845,7 +1842,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     const byHour = await this.prisma.$queryRaw<
       Array<{ hour: number; n: number }>
     >`
-      SELECT EXTRACT(HOUR FROM r."createdAt" AT TIME ZONE ${pgTz(resolved.timezone)})::int AS hour,
+      SELECT EXTRACT(HOUR FROM ${localTime('r."createdAt"', resolved.timezone)})::int AS hour,
              COUNT(DISTINCT r."assignedDriverId")::int AS n
       FROM "Ride" r
       WHERE r."createdAt" >= ${resolved.current.start} AND r."createdAt" < ${resolved.current.end}
@@ -2207,12 +2204,11 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     q: AnalyticsQuery,
     resolved: ResolvedRange,
   ) {
-    const tz = pgTz(resolved.timezone);
     const { trunc, fmt } = sqlBucketFormat(q.groupBy);
     const rows = await this.prisma.$queryRaw<
       Array<{ date: string; pax: number; drv: number }>
     >`
-      SELECT to_char(date_trunc(${trunc}, u."createdAt" AT TIME ZONE ${tz}), ${fmt}) AS date,
+      SELECT to_char(date_trunc(${trunc}, ${localTime('u."createdAt"', resolved.timezone)}), ${fmt}) AS date,
         COUNT(*) FILTER (WHERE u.role = 'PASSENGER')::int AS pax,
         COUNT(*) FILTER (WHERE u.role = 'DRIVER')::int AS drv
       FROM "User" u
@@ -2373,7 +2369,6 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     resolved: ResolvedRange,
   ) {
     const extra = rideFilterSql(q);
-    const tz = pgTz(resolved.timezone);
     const rows = await this.prisma.$queryRaw<
       Array<{ actor: string; reason: string; n: number }>
     >`
@@ -2398,7 +2393,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     const byHour = await this.prisma.$queryRaw<
       Array<{ hour: number; n: number }>
     >`
-      SELECT EXTRACT(HOUR FROM r."createdAt" AT TIME ZONE ${tz})::int AS hour, COUNT(*)::int AS n
+      SELECT EXTRACT(HOUR FROM ${localTime('r."createdAt"', resolved.timezone)})::int AS hour, COUNT(*)::int AS n
       FROM "Ride" r
       WHERE r."createdAt" >= ${resolved.current.start} AND r."createdAt" < ${resolved.current.end}
         AND r."status" IN ('PASSENGER_CANCELLED','DRIVER_CANCELLED','ADMIN_CANCELLED')
@@ -2605,7 +2600,6 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     grain: 'week' | 'month',
     tz: string,
   ) {
-    const tzSafe = pgTz(tz);
     const trunc = grain === 'month' ? 'month' : 'week';
     const step =
       grain === 'month'
@@ -2635,11 +2629,11 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       }>
     >`
       WITH cohort AS (
-        SELECT d.id, date_trunc(${trunc}, u."createdAt" AT TIME ZONE ${tzSafe}) AS c
+        SELECT d.id, date_trunc(${trunc}, ${localTime('u."createdAt"', tz)}) AS c
         FROM ${fromProfile}
       ),
       activity AS (
-        SELECT ${idExpr} AS id, date_trunc(${trunc}, r."createdAt" AT TIME ZONE ${tzSafe}) AS w
+        SELECT ${idExpr} AS id, date_trunc(${trunc}, ${localTime('r."createdAt"', tz)}) AS w
         FROM "Ride" r
         WHERE ${idExpr} IS NOT NULL AND r."status" = 'COMPLETED' AND r."isTest" = false
       )
@@ -2651,7 +2645,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         ROUND(100.0 * COUNT(DISTINCT CASE WHEN a.w = c.c + (${step} * 4) THEN c.id END) / NULLIF(COUNT(DISTINCT c.id),0), 1) AS w4
       FROM cohort c
       LEFT JOIN activity a ON a.id = c.id
-      WHERE c.c >= date_trunc(${trunc}, NOW() AT TIME ZONE ${tzSafe}) - ${lookback}
+      WHERE c.c >= date_trunc(${trunc}, NOW() AT TIME ZONE ${pgTz(tz)}) - ${lookback}
       GROUP BY 1 ORDER BY 1 DESC
       LIMIT 10
     `;
@@ -2754,7 +2748,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     const supplyHour = await this.prisma.$queryRaw<
       Array<{ hour: number; drivers: number }>
     >`
-      SELECT EXTRACT(HOUR FROM r."createdAt" AT TIME ZONE ${pgTz(resolved.timezone)})::int AS hour,
+      SELECT EXTRACT(HOUR FROM ${localTime('r."createdAt"', resolved.timezone)})::int AS hour,
              COUNT(DISTINCT r."assignedDriverId")::int AS drivers
       FROM "Ride" r
       WHERE r."createdAt" >= ${resolved.current.start} AND r."createdAt" < ${resolved.current.end}
@@ -2809,7 +2803,6 @@ export class AdminAnalyticsService implements OnModuleDestroy {
   }
 
   private async hourDayHeatmap(q: AnalyticsQuery, resolved: ResolvedRange) {
-    const tz = pgTz(resolved.timezone);
     const extra = rideFilterSql(q);
     const rows = await this.prisma.$queryRaw<
       Array<{
@@ -2822,8 +2815,8 @@ export class AdminAnalyticsService implements OnModuleDestroy {
       }>
     >`
       SELECT
-        EXTRACT(DOW FROM r."createdAt" AT TIME ZONE ${tz})::int AS dow,
-        EXTRACT(HOUR FROM r."createdAt" AT TIME ZONE ${tz})::int AS hour,
+        EXTRACT(DOW FROM ${localTime('r."createdAt"', resolved.timezone)})::int AS dow,
+        EXTRACT(HOUR FROM ${localTime('r."createdAt"', resolved.timezone)})::int AS hour,
         COUNT(*)::int AS requests,
         COALESCE(SUM(COALESCE((r."priceSnapshot"->>'passengerTotal')::numeric, 0)) FILTER (WHERE r."status" = 'COMPLETED'), 0) AS revenue,
         COUNT(*) FILTER (WHERE r."status" IN ('PASSENGER_CANCELLED','DRIVER_CANCELLED','ADMIN_CANCELLED'))::int AS cancels,
@@ -2995,12 +2988,11 @@ export class AdminAnalyticsService implements OnModuleDestroy {
   }
 
   private async ratingTrend(q: AnalyticsQuery, resolved: ResolvedRange) {
-    const tz = pgTz(resolved.timezone);
     const { trunc, fmt } = sqlBucketFormat(q.groupBy);
     const rows = await this.prisma.$queryRaw<
       Array<{ date: string; avg: number }>
     >`
-      SELECT to_char(date_trunc(${trunc}, "createdAt" AT TIME ZONE ${tz}), ${fmt}) AS date, AVG(stars)::numeric AS avg
+      SELECT to_char(date_trunc(${trunc}, ${localTime('"createdAt"', resolved.timezone)}), ${fmt}) AS date, AVG(stars)::numeric AS avg
       FROM "Rating"
       WHERE "createdAt" >= ${resolved.current.start} AND "createdAt" < ${resolved.current.end}
         AND "rideId" NOT IN (SELECT id FROM "Ride" WHERE "isTest")
@@ -3100,7 +3092,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
         where: { createdAt: { gte: start, lt: end } },
       }),
       this.prisma.$queryRaw<Array<{ date: string; n: number }>>`
-          SELECT to_char(date_trunc(${trunc}, "createdAt" AT TIME ZONE ${pgTz(resolved.timezone)}), ${fmt}) AS date, COUNT(*)::int AS n
+          SELECT to_char(date_trunc(${trunc}, ${localTime('"createdAt"', resolved.timezone)}), ${fmt}) AS date, COUNT(*)::int AS n
           FROM "SupportCase"
           WHERE "createdAt" >= ${start} AND "createdAt" < ${end}
           GROUP BY 1 ORDER BY 1
@@ -3313,11 +3305,10 @@ export class AdminAnalyticsService implements OnModuleDestroy {
   ) {
     const resolved = this.resolve(q);
     const extra = rideFilterSql(q);
-    const tz = pgTz(resolved.timezone);
     const dim = body.dimension;
     const selectDim =
       dim === 'hour'
-        ? Prisma.sql`EXTRACT(HOUR FROM r."createdAt" AT TIME ZONE ${tz})::int::text`
+        ? Prisma.sql`EXTRACT(HOUR FROM ${localTime('r."createdAt"', resolved.timezone)})::int::text`
         : dim === 'zone'
           ? Prisma.sql`COALESCE(NULLIF(split_part(r."fromLabel", ',', 1), ''), 'Unspecified')`
           : dim === 'vehicleType'
@@ -3330,7 +3321,7 @@ export class AdminAnalyticsService implements OnModuleDestroy {
                   ? Prisma.sql`COALESCE((SELECT d."fullName" FROM "DriverProfile" d WHERE d.id = r."assignedDriverId"), 'Unassigned')`
                   : dim === 'passenger'
                     ? Prisma.sql`COALESCE((SELECT pp."fullName" FROM "PassengerProfile" pp WHERE pp.id = r."passengerId"), 'Unknown')`
-                    : Prisma.sql`to_char(date_trunc('day', r."createdAt" AT TIME ZONE ${tz}), 'YYYY-MM-DD')`;
+                    : Prisma.sql`to_char(date_trunc('day', ${localTime('r."createdAt"', resolved.timezone)}), 'YYYY-MM-DD')`;
     const groupId =
       dim === 'driver'
         ? Prisma.sql`r."assignedDriverId"`

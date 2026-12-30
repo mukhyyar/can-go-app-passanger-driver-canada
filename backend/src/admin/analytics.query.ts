@@ -1,6 +1,6 @@
 import { RideStatus } from '@prisma/client';
 import { Prisma } from '@prisma/client';
-import type { CompareMode } from './analytics.time';
+import { pgTz, type CompareMode } from './analytics.time';
 
 export type GroupBy = 'hour' | 'day' | 'week' | 'month';
 
@@ -26,6 +26,16 @@ export type AnalyticsQuery = {
   _driverIds?: string[];
   _passengerIds?: string[];
 };
+
+/**
+ * A date column in local time. The columns hold UTC without saying so, which
+ * is why Postgres has to be told before it can convert them.
+ */
+export const localTime = (
+  column: 'r."createdAt"' | 'u."createdAt"' | '"createdAt"',
+  timeZone: string,
+) =>
+  Prisma.sql`(${Prisma.raw(column)} AT TIME ZONE 'UTC' AT TIME ZONE ${pgTz(timeZone)})`;
 
 export const ACTIVE_TRIP: RideStatus[] = [
   RideStatus.BOOKED,

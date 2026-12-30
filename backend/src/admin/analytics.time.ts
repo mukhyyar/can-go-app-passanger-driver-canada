@@ -109,6 +109,9 @@ export function formatRangeLabel(
   const endIncl = new Date(endExclusive.getTime() - 1);
   const a = zonedParts(start, timeZone);
   const b = zonedParts(endIncl, timeZone);
+  if (a.y === b.y && a.m === b.m && a.d === b.d) {
+    return `${MONTHS_OK[a.m - 1]} ${a.d}, ${a.y}`;
+  }
   const sameYear = a.y === b.y;
   const left = `${MONTHS_OK[a.m - 1]} ${a.d}${sameYear ? '' : `, ${a.y}`}`;
   const right = `${MONTHS_OK[b.m - 1]} ${b.d}, ${b.y}`;
@@ -126,6 +129,50 @@ export function weekdayIndex(date: Date, timeZone: string): number {
   const utc = Date.UTC(p.y, p.m - 1, p.d);
   const sun0 = new Date(utc).getUTCDay(); // 0 Sun
   return (sun0 + 6) % 7;
+}
+
+/** How far back a named period is compared; the others go back by their own number of days. */
+const STEP_BACK: Record<string, { days?: number; months?: number }> = {
+  this_week: { days: 7 },
+  this_month: { months: 1 },
+  prev_month: { months: 1 },
+  this_quarter: { months: 3 },
+  this_year: { months: 12 },
+};
+
+/** The same time of day so many days or months earlier; Mar 31 goes back to Feb 28. */
+function stepBack(
+  date: Date,
+  { days = 0, months = 0 }: { days?: number; months?: number },
+  timeZone: string,
+): Date {
+  const p = zonedParts(date, timeZone);
+  const month = p.y * 12 + p.m - 1 - months;
+  const [y, m] = [Math.floor(month / 12), (month % 12) + 1];
+  const d = Math.min(p.d, lastDayOfMonth(y, m)) - days;
+  return new Date(
+    fromZoned(y, m, d, p.h, p.min, timeZone).getTime() +
+      (date.getTime() % 60_000),
+  );
+}
+
+/**
+ * What a period is compared with: like with like, so that this morning goes
+ * against yesterday morning and not against the evening before it.
+ */
+export function periodBefore(
+  range: string,
+  { start, end }: DateRange,
+  timeZone: string,
+): DateRange {
+  const day = (d: Date) => startOfZonedDay(d, timeZone).getTime();
+  const days =
+    Math.round((day(new Date(end.getTime() - 1)) - day(start)) / 86400_000) + 1;
+  const step = STEP_BACK[range] ?? { days };
+  return {
+    start: stepBack(start, step, timeZone),
+    end: stepBack(end, step, timeZone),
+  };
 }
 
 const RANGE_KEYS = new Set([
@@ -226,42 +273,16 @@ export function resolveAnalyticsRange(opts: {
     end = new Date(start.getTime() + 24 * 3600_000);
   }
 
-  const duration = end.getTime() - start.getTime();
-  const previous: DateRange = {
-    start: new Date(start.getTime() - duration),
-    end: start,
-  };
+  const previous = periodBefore(range, { start, end }, timezone);
   const previousYear: DateRange = {
-    start: fromZoned(
-      p.y - 1,
-      zonedParts(start, timezone).m,
-      zonedParts(start, timezone).d,
-      0,
-      0,
-      timezone,
-    ),
-    end: fromZoned(
-      zonedParts(end, timezone).y - 1,
-      zonedParts(new Date(end.getTime() - 1), timezone).m,
-      Math.min(
-        zonedParts(new Date(end.getTime() - 1), timezone).d + 1,
-        lastDayOfMonth(
-          zonedParts(end, timezone).y - 1,
-          zonedParts(new Date(end.getTime() - 1), timezone).m,
-        ),
-      ),
-      0,
-      0,
-      timezone,
-    ),
+    start: stepBack(start, { months: 12 }, timezone),
+    end: stepBack(end, { months: 12 }, timezone),
   };
 
   const currentLabel = formatRangeLabel(start, end, timezone);
-  const previousLabel = formatRangeLabel(
-    previous.start,
-    previous.end,
-    timezone,
-  );
+  const previousLabel =
+    formatRangeLabel(previous.start, previous.end, timezone) +
+    (range === 'today' ? ' up to the same time' : '');
   return {
     timezone,
     range,
