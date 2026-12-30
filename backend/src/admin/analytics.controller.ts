@@ -23,13 +23,23 @@ import {
 } from '../auth/decorators/current-user.decorator';
 import { AdminAnalyticsService } from './analytics.service';
 import { MoneyRedactionInterceptor } from './money-redaction';
+import { PlaceAnalyticsService } from './place-analytics.service';
 
 @UseInterceptors(MoneyRedactionInterceptor)
 @Controller('admin/analytics')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
 @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
 export class AdminAnalyticsController {
-  constructor(private readonly analytics: AdminAnalyticsService) {}
+  constructor(
+    private readonly analytics: AdminAnalyticsService,
+    private readonly placeAnalytics: PlaceAnalyticsService,
+  ) {}
+
+  @Get('places')
+  @RequirePermission('analytics.view')
+  places(@Query() query: Record<string, string | undefined>) {
+    return this.placeAnalytics.report(query);
+  }
 
   @Get('meta')
   @RequirePermission('analytics.view')

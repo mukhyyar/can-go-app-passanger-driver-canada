@@ -48,6 +48,7 @@ import {
   iterateDays,
   pgTz,
   resolveAnalyticsRange,
+  sqlBucketFormat,
   type ResolvedRange,
 } from './analytics.time';
 
@@ -3942,23 +3943,6 @@ export class AdminAnalyticsService implements OnModuleDestroy {
     }
 
     return overview;
-  }
-}
-
-function sqlBucketFormat(groupBy: GroupBy): {
-  trunc: string;
-  fmt: string;
-} {
-  switch (groupBy) {
-    case 'hour':
-      return { trunc: 'hour', fmt: 'YYYY-MM-DD"T"HH24' };
-    case 'week':
-      return { trunc: 'week', fmt: 'YYYY-MM-DD' };
-    case 'month':
-      return { trunc: 'month', fmt: 'YYYY-MM' };
-    case 'day':
-    default:
-      return { trunc: 'day', fmt: 'YYYY-MM-DD' };
   }
 }
 

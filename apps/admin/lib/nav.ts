@@ -25,7 +25,10 @@ export const NAV: NavGroup[] = [
   {
     id: 'overview',
     label: 'Overview',
-    items: [page('Dashboard', '/', 'dashboard.view')],
+    items: [
+      page('Dashboard', '/', 'dashboard.view'),
+      page('Analytics', '/analytics', 'analytics.view'),
+    ],
   },
   {
     id: 'people',

@@ -669,6 +669,36 @@ table.data tbody tr:nth-child(even):hover td { background: var(--brand-soft); }
 .bar-track { display: block; height: 10px; background: #f3f3f3; border-radius: 99px; overflow: hidden; }
 .bar-track span { display: block; height: 100%; border-radius: 99px; }
 .bar-val { font-size: 11px; font-weight: 700; text-align: right; }
+.bars-wide .bar-row { grid-template-columns: minmax(110px, 42%) 1fr 44px; }
+.bars-wide .bar-lab { font-size: 13px; color: var(--text); }
+.bars-wide .bar-val { font-size: 13px; }
+.trend { position: relative; }
+.trend svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.trend svg text { font-size: 11px; fill: var(--muted); }
+.trend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.trend-legend { display: flex; gap: 16px; font-size: 12px; margin-bottom: 6px; }
+.trend-tip, .place-map-tip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+}
+.trend-tip { top: 28px; }
+.place-map { position: relative; height: 420px; }
+.place-map-tip { top: 12px; left: 12px; z-index: 2; }
+.places-page { transition: opacity 0.15s; }
+.places-page .kpis { grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); }
+.places-page .kpi { justify-content: flex-start; }
+.places-page.loading { opacity: 0.55; }
+.places-page .panel h3 { margin: 0 0 12px; }
+.places-page .grid-2 { margin-bottom: 14px; }
+.places-page table.data tbody tr.open { cursor: pointer; }
+.places-page .num { text-align: right; }
 .heat-wrap { overflow: auto; }
 .heat-head-row, .heat-row {
   display: grid;

@@ -358,3 +358,21 @@ export function iterateBuckets(
 export function pgTz(tz: string): string {
   return tz.replace(/'/g, '');
 }
+
+/** How Postgres names the buckets of iterateBuckets. */
+export function sqlBucketFormat(groupBy: 'hour' | 'day' | 'week' | 'month'): {
+  trunc: string;
+  fmt: string;
+} {
+  switch (groupBy) {
+    case 'hour':
+      return { trunc: 'hour', fmt: 'YYYY-MM-DD"T"HH24' };
+    case 'week':
+      return { trunc: 'week', fmt: 'YYYY-MM-DD' };
+    case 'month':
+      return { trunc: 'month', fmt: 'YYYY-MM' };
+    case 'day':
+    default:
+      return { trunc: 'day', fmt: 'YYYY-MM-DD' };
+  }
+}

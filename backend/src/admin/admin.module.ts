@@ -19,6 +19,7 @@ import { AdminTeamService } from './team.service';
 import { AdminOpsController } from './admin.controller';
 import { AdminAnalyticsService } from './analytics.service';
 import { AdminAnalyticsController } from './analytics.controller';
+import { PlaceAnalyticsService } from './place-analytics.service';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { AdminAnalyticsController } from './analytics.controller';
     AdminTeamService,
     AdminNoticesService,
     AdminAnalyticsService,
+    PlaceAnalyticsService,
     ReportsService,
   ],
   exports: [AdminOpsService, AdminRbacService, AdminAnalyticsService],
